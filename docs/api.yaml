@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: DesignVault API
+  version: 1.0.0
+  description: Server-independent contract for DesignVault clients.
+servers:
+  - url: https://example.com/wp-json/designvault/v1
+paths:
+  /repositories:
+    post:
+      summary: Create a repository (server administrator)
+      security: [{ wordpressApplicationPassword: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 190 }
+                description: { type: string, maxLength: 5000 }
+      responses:
+        '201': { description: Repository created }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /repositories/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    get:
+      summary: Read a repository
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Repository details }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/objects:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    get:
+      summary: List repository design objects (initially empty)
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Object collection }
+        '401': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/history:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    get:
+      summary: Read repository version history (initially empty)
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: History collection }
+        '401': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/tokens:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    post:
+      summary: Create a repository-scoped token (server administrator)
+      security: [{ wordpressApplicationPassword: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permission]
+              properties:
+                name: { type: string, maxLength: 190 }
+                permission: { type: string, enum: [read, write] }
+      responses:
+        '201': { description: Token shown once; only its hash is stored }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/tokens/{tokenId}:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+      - name: tokenId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    delete:
+      summary: Revoke a repository token (server administrator)
+      security: [{ wordpressApplicationPassword: [] }]
+      responses:
+        '200': { description: Token revoked }
+        '404': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: DesignVault token
+    wordpressApplicationPassword:
+      type: http
+      scheme: basic
+      description: WordPress administrator credentials or Application Password.
+  parameters:
+    RepositoryId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, description: Repository UUID or public 32-character link slug }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, nullable: true }
+  responses:
+    Error:
+      description: Standard error envelope
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

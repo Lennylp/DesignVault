@@ -1,0 +1,44 @@
+<?php
+namespace DesignVault\Infrastructure;
+
+if (!defined('ABSPATH')) { exit; }
+
+final class Installer {
+    public static function activate() { self::migrate(); }
+
+    public static function maybe_migrate() {
+        if (get_option('designvault_db_version') !== DESIGNVAULT_DB_VERSION) { self::migrate(); }
+    }
+
+    private static function migrate() {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $charset = $wpdb->get_charset_collate();
+        $repositories = $wpdb->prefix . 'dv_repositories';
+        $tokens = $wpdb->prefix . 'dv_tokens';
+        dbDelta("CREATE TABLE {$repositories} (
+            id char(36) NOT NULL,
+            slug char(32) NOT NULL,
+            name varchar(190) NOT NULL,
+            description text NOT NULL,
+            owner_id bigint(20) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY slug (slug),
+            KEY owner_id (owner_id)
+        ) {$charset};");
+        dbDelta("CREATE TABLE {$tokens} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            repository_id char(36) NOT NULL,
+            name varchar(190) NOT NULL,
+            token_hash char(64) NOT NULL,
+            permission varchar(8) NOT NULL,
+            created_at datetime NOT NULL,
+            revoked_at datetime NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY token_hash (token_hash),
+            KEY repository_id (repository_id)
+        ) {$charset};");
+        update_option('designvault_db_version', DESIGNVAULT_DB_VERSION, false);
+    }
+}
