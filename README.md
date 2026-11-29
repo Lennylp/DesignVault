@@ -15,7 +15,8 @@ docs/                            Architecture and API contract
 
 1. Copy `server/php/wordpress-plugin/` into your WordPress `wp-content/plugins/designvault/` directory (or symlink it during local development).
 2. Activate **DesignVault API** in WordPress Admin. Activation creates the plugin's repository and token tables; schema changes run through the plugin migration version.
-3. Sign in as a WordPress administrator and create a repository and an initial token:
+3. Open the **DesignVault** top-level menu in WordPress Admin to create, edit, archive, restore, and permanently delete repositories, and to generate or revoke scoped access tokens.
+4. Sign in as a WordPress administrator and create a repository and an initial token from the API if needed:
 
 ```sh
 curl -X POST 'https://your-wordpress.test/wp-json/designvault/v1/repositories' \
@@ -27,7 +28,7 @@ curl -X POST 'https://your-wordpress.test/wp-json/designvault/v1/repositories/RE
   -d '{"name":"Local web client","permission":"write"}'
 ```
 
-Repository and token creation/revocation requires `manage_options`. The token response is shown once; store it securely. Only a SHA-256 hash is stored. Repository reads and object/history placeholders use `Authorization: Bearer <token>`; tokens are never accepted in URLs. Revoke a token with `DELETE /wp-json/designvault/v1/repositories/{id}/tokens/{tokenId}` using WordPress administrator authentication. The response to token creation includes its numeric `id` for later revocation.
+Repository and token creation/revocation requires `manage_options`. The token response is shown once; store it securely. Only a SHA-256 hash is stored. Repository and branch reads, object changes, imports, and exports use `Authorization: Bearer <token>`; tokens are never accepted in URLs. Object writes, imports, and branch creation require a `write` token. Exports accept `?branch={name}&format=json|css`; object reads and writes also accept `?branch={name}`. Revoke a token with `DELETE /wp-json/designvault/v1/repositories/{id}/tokens/{tokenId}` using WordPress administrator authentication. The response to token creation includes its numeric `id` for later revocation.
 
 ## Start the web client
 
@@ -40,7 +41,9 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL` in `.env.local` to `https://your-wordpress.test/wp-json/designvault/v1`. The client opens a repository by parsing its `/designvault/repository/{id}` link and sends the token only as a Bearer header. Configure the WordPress host to allow the client origin through CORS when they are on different origins.
+Set `VITE_API_BASE_URL` in `.env.local` to `https://your-wordpress.test/wp-json/designvault/v1` when the client and WordPress use different origins. Otherwise, the client uses the current host's `/wp-json/designvault/v1` endpoint. The client sends the repository-scoped token as a Bearer header; `GET /session` resolves its repository and permission. Configure the WordPress host to allow the client origin through CORS when they are on different origins.
+
+Build the client with `npm run build` and publish the complete `web-client/dist/` directory together at the URL where the client page is hosted. The Vite build uses relative asset paths, so it also works below a subpath such as `/designVault/`. The WordPress plugin adds a DesignVault top-level admin menu and exposes the API; it does not host the client bundle itself.
 
 ## Development
 

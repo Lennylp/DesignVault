@@ -10,10 +10,20 @@ The plugin is organized into `Api` (route registration, input validation, auth),
 
 Repositories receive opaque UUIDs and a separate public slug suitable for links. The link is an identifier only. Access requires a repository-scoped token. Tokens are generated from cryptographic randomness, returned once, and stored as SHA-256 hashes. Authorization uses constant-time hash comparison, checks revocation and `read`/`write` scope, and never reads credentials from query parameters.
 
-The initial migration creates repository and token tables. Each table has a migration version option; schema changes should be added as forward migrations. Repository ownership is the creating WordPress user's ID, while API tokens provide client access independent of a WordPress session.
+Migrations create repository, token, and branch tables. Each repository starts with a `main` branch at version `0.1`. Each branch stores its own object snapshot and version; creating a branch copies the source branch snapshot. Object saves increment the final numeric version component. Repository ownership is the creating WordPress user's ID, while API tokens provide client access independent of a WordPress session.
 
 ## API
 
-All responses are JSON. Success payloads use `{ "data": ... }`; errors use `{ "error": { "code": ..., "message": ..., "details": ... } }`. IDs and links are stable across server implementations. `GET /repositories/{id}/objects` and `/history` currently return empty collections, ready for later domain storage. This phase does not implement commits, branches, merges, or diffs.
+API success responses use `{ "data": ... }`; API errors use `{ "error": { "code": ..., "message": ..., "details": ... } }`. Object reads, writes, and exports accept a `branch` query parameter and default to `main`. JSON and CSS exports include the selected branch's current version. The import endpoint accepts IDML paragraph styles and WOFF/WOFF2/TTF/OTF font files. CSS and Markdown palettes are parsed in the web client and saved through the object endpoint.
 
-Creation endpoints are administrator-only in this initial plugin. Repository scoped read endpoints require `read` or `write`; future mutation endpoints must require `write`. The client retains the token in memory only.
+Repository and token creation/revocation are administrator-only. The token-only `GET /session` route resolves the repository and permission from a repository-scoped bearer token. Other repository reads require `read` or `write`; object changes, branch creation, and imports require a `write` token. The client retains the token in memory only. Full commit history, branch merging, and diffs are not implemented.
+
+## Typography and font assets
+
+Typography remains a normal branch object with a stable object ID and InDesign-oriented fields. `fontAssetId`, `basedOn`, and `nextStyle` refer to object IDs in the same branch snapshot; writes reject dangling or incorrectly typed references and cycles in `basedOn`. Existing typography fields such as `family`, `weight`, and `value` remain readable for compatibility. Font files use the existing WordPress media storage and are represented by `fontAsset` objects with family, style, format, MIME type, file size, storage reference, upload time, and SHA-256 metadata. Existing font imports stored as `asset` objects remain visible and readable.
+
+Read-only clients use `GET /repositories/{id}/typography` and `GET /repositories/{id}/font-assets`, with the same bearer token and optional `branch` parameter as `/objects`. These endpoints return the complete typed objects with branch and version metadata; the file URL/storage reference remains the asset download reference. The web workspace currently exposes Colors, Paragraph styles, and Font assets as separate sections.
+
+## WordPress admin
+
+The plugin adds a **DesignVault** submenu beneath **Comments**. Repository creation and updates use the same `RepositoryService` and `RepositoryStore` as the REST API. Archiving is a reversible timestamp on the repository record; permanent deletion removes its tokens, branch snapshots, repository row, and imported font attachments owned by that repository. Token secrets remain hash-only and are revealed once at generation.

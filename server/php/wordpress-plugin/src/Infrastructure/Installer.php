@@ -16,6 +16,7 @@ final class Installer {
         $charset = $wpdb->get_charset_collate();
         $repositories = $wpdb->prefix . 'dv_repositories';
         $tokens = $wpdb->prefix . 'dv_tokens';
+        $branches = $wpdb->prefix . 'dv_branches';
         dbDelta("CREATE TABLE {$repositories} (
             id char(36) NOT NULL,
             slug char(32) NOT NULL,
@@ -23,6 +24,7 @@ final class Installer {
             description text NOT NULL,
             owner_id bigint(20) unsigned NOT NULL,
             created_at datetime NOT NULL,
+            archived_at datetime NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug),
             KEY owner_id (owner_id)
@@ -37,6 +39,17 @@ final class Installer {
             revoked_at datetime NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY token_hash (token_hash),
+            KEY repository_id (repository_id)
+        ) {$charset};");
+        dbDelta("CREATE TABLE {$branches} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            repository_id char(36) NOT NULL,
+            name varchar(100) NOT NULL,
+            version varchar(32) NOT NULL DEFAULT '0.1',
+            objects longtext NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY repository_branch (repository_id,name),
             KEY repository_id (repository_id)
         ) {$charset};");
         update_option('designvault_db_version', DESIGNVAULT_DB_VERSION, false);

@@ -1,0 +1,666 @@
+/*
+ * DesignVault.idjs — single-file, manual, read-only UXP script for InDesign 18.5+.
+ * Uses only the existing DesignVault REST API and Adobe's documented UXP APIs.
+ * Font files can be copied to a user-selected document folder/Document Fonts;
+ * the script does not claim that InDesign activated them in the current session.
+ */
+(async function () {
+  "use strict";
+
+  const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions } = require("indesign");
+  const { localFileSystem } = require("uxp").storage;
+
+  function element(tag, text, parent) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function field(parent, labelText, type, value) {
+    const label = element("label", undefined, parent);
+    label.style.display = "block";
+    label.style.margin = "8px 0 3px";
+    element("span", labelText, label);
+    const input = element(type === "select" ? "select" : "input", undefined, label);
+    if (type !== "select") input.type = type;
+    if (value !== undefined) input.value = value;
+    input.style.display = "block";
+    input.style.boxSizing = "border-box";
+    input.style.width = "100%";
+    input.style.marginTop = "3px";
+    return input;
+  }
+  function checkbox(parent, text, checked) {
+    const label = element("label", undefined, parent);
+    label.style.display = "inline-flex";
+    label.style.alignItems = "center";
+    label.style.gap = "6px";
+    label.style.marginRight = "18px";
+    const input = element("input", undefined, label);
+    input.type = "checkbox";
+    input.checked = checked;
+    element("span", text, label);
+    return input;
+  }
+  function button(parent, text, primary) {
+    const node = element("button", text, parent);
+    node.type = "button";
+    node.style.marginTop = "12px";
+    node.style.padding = "7px 16px";
+    if (primary) node.style.fontWeight = "bold";
+    return node;
+  }
+  function showDialog() {
+    const dialog = element("dialog");
+    dialog.style.width = "390px";
+    dialog.style.maxWidth = "90vw";
+    const panel = element("div", undefined, dialog);
+    panel.style.fontFamily = "sans-serif";
+    panel.style.padding = "8px";
+    element("h2", "DesignVault", panel).style.margin = "0 0 12px";
+    const api = field(panel, "DesignVault API", "url", "");
+    api.placeholder = "https://ihre-domain.tld/wp-json/designvault/v1";
+    const token = field(panel, "READ-Token", "password", "");
+    token.autocomplete = "off";
+    token.spellcheck = false;
+    const repoLabel = element("div", "Repository: not connected", panel);
+    repoLabel.style.marginTop = "10px";
+    const branchLabel = element("label", "Branch", panel);
+    branchLabel.style.display = "block";
+    branchLabel.style.marginTop = "8px";
+    const branch = element("select", undefined, branchLabel);
+    branch.style.display = "block";
+    branch.style.width = "100%";
+    branch.disabled = true;
+    const connection = button(panel, "Verbinden", false);
+    connection.style.marginRight = "8px";
+    const rgb = checkbox(panel, "RGB importieren", true);
+    const cmyk = checkbox(panel, "CMYK importieren", true);
+    const status = element("div", "Token wird nur während dieses Skript-Durchlaufs gehalten.", panel);
+    status.style.fontSize = "11px";
+    status.style.marginTop = "10px";
+    status.style.minHeight = "16px";
+    const actions = element("div", undefined, panel);
+    actions.style.textAlign = "right";
+    const install = button(actions, "Installieren", true);
+    install.disabled = true;
+    const cancel = button(actions, "Abbrechen", false);
+    cancel.style.marginLeft = "8px";
+
+    let repository = null;
+    let busy = false;
+    function setStatus(message, isError) {
+      status.textContent = message;
+      status.style.color = isError ? "#a12622" : "";
+    }
+    function setBusy(value) {
+      busy = value;
+      connection.disabled = value;
+      install.disabled = value || !repository;
+      cancel.disabled = value;
+    }
+    function resetConnection() {
+      if (!repository || busy) return;
+      repository = null;
+      branch.disabled = true;
+      install.disabled = true;
+      repoLabel.textContent = "Repository: not connected";
+      setStatus("API-Adresse oder Token geändert. Bitte erneut verbinden.", false);
+    }
+    api.addEventListener("input", resetConnection);
+    token.addEventListener("input", resetConnection);
+    connection.addEventListener("click", async function () {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const root = normalizeApiRoot(api.value);
+        if (!token.value.trim()) throw new Error("Bitte das READ-Token eingeben.");
+        const session = await apiGet(root + "/session", token.value.trim());
+        repository = session.repository;
+        if (!repository || !repository.id) throw new Error("Das Token hat kein gültiges Repository zurückgegeben.");
+        const data = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/branches", token.value.trim());
+        const branches = Array.isArray(data.branches) ? data.branches : [];
+        if (!branches.length) throw new Error("Für dieses Repository wurden keine Branches gefunden.");
+        branch.replaceChildren();
+        branches.forEach(function (item) {
+          const option = element("option", item.name, branch);
+          option.value = item.name;
+        });
+        const main = branches.find(function (item) { return item.name === "main"; });
+        branch.value = main ? "main" : branches[0].name;
+        branch.disabled = false;
+        repoLabel.textContent = "Repository: " + (repository.name || repository.id);
+        setStatus("Verbindung erfolgreich. Bitte Branch prüfen und Installieren klicken.", false);
+      } catch (error) {
+        repository = null;
+        branch.disabled = true;
+        setStatus(userMessage(error), true);
+      } finally { setBusy(false); }
+    });
+    cancel.addEventListener("click", function () { dialog.close("cancel"); });
+    dialog.addEventListener("cancel", function () { dialog.close("cancel"); });
+
+    install.addEventListener("click", async function () {
+      if (busy || !repository) return;
+      setBusy(true);
+      try {
+        await installDesign({ apiRoot: normalizeApiRoot(api.value), token: token.value.trim(), repository: repository, branch: branch.value, rgb: rgb.checked, cmyk: cmyk.checked, setStatus: setStatus });
+        dialog.close("installed");
+      } catch (error) {
+        setStatus(userMessage(error), true);
+      } finally { setBusy(false); }
+    });
+
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    return new Promise(function (resolve) {
+      dialog.addEventListener("close", function () {
+        dialog.remove();
+        resolve(dialog.returnValue);
+      }, { once: true });
+    });
+  }
+
+  function normalizeApiRoot(value) {
+    const root = String(value || "").trim().replace(/\/+$/, "");
+    if (!/^https:\/\//i.test(root)) throw new Error("Bitte eine HTTPS-Adresse für die DesignVault-API eingeben.");
+    return root;
+  }
+
+  async function apiGet(url, readToken) {
+    let response;
+    try {
+      response = await fetch(url, { method: "GET", headers: { Authorization: "Bearer " + readToken, Accept: "application/json" } });
+    } catch (_) { throw new Error("DesignVault ist nicht erreichbar. API-Adresse und Netzwerkverbindung prüfen."); }
+    let body;
+    try { body = await response.json(); } catch (_) { throw new Error("DesignVault hat keine gültige API-Antwort zurückgegeben."); }
+    if (!response.ok) {
+      const code = body && body.error && body.error.code;
+      if (response.status === 401) throw new Error("READ-Token ungültig oder widerrufen.");
+      if (response.status === 403) throw new Error("Keine Leseberechtigung für dieses Repository.");
+      if (response.status === 404) throw new Error("Repository, Branch oder API-Endpunkt nicht gefunden.");
+      throw new Error((body && body.error && body.error.message) || ("DesignVault-Anfrage fehlgeschlagen (" + (code || response.status) + ")."));
+    }
+    if (!body || !body.data) throw new Error("Die API-Antwort enthält keine Daten.");
+    return body.data;
+  }
+
+  function userMessage(error) {
+    return error && typeof error.message === "string" ? error.message : "Der Import ist fehlgeschlagen.";
+  }
+
+  function array(value) { return Array.isArray(value) ? value : []; }
+  function normalizeType(value) { return String(value || "").toLowerCase().replace(/[-\s_]/g, ""); }
+  function validName(value) { return typeof value === "string" && value.trim().length > 0; }
+  function objectMap(items) {
+    const map = Object.create(null);
+    items.forEach(function (item) { if (item && item.id) map[String(item.id)] = item; });
+    return map;
+  }
+  function uniqueNamedObjects(items) {
+    const seen = Object.create(null);
+    const unique = [];
+    let duplicates = 0;
+    items.forEach(function (item) {
+      const name = String(item.name || "").trim().toLowerCase();
+      if (!name || seen[name]) { duplicates++; return; }
+      seen[name] = true;
+      unique.push(item);
+    });
+    return { items: unique, duplicates: duplicates };
+  }
+
+  async function installDesign(options) {
+    if (!app.documents || app.documents.length < 1) throw new Error("Bitte zuerst ein InDesign-Dokument öffnen.");
+    const doc = app.activeDocument;
+    if (!doc || !doc.isValid) throw new Error("Es ist kein gültiges InDesign-Dokument geöffnet.");
+    if (!options.rgb && !options.cmyk) throw new Error("Mindestens einen Farbmodus auswählen.");
+
+    options.setStatus("DesignVault-Daten werden geladen …", false);
+    const id = encodeURIComponent(options.repository.id);
+    const branchQuery = "?branch=" + encodeURIComponent(options.branch);
+    const responses = await Promise.all([
+      apiGet(options.apiRoot + "/repositories/" + id + "/objects" + branchQuery, options.token),
+      apiGet(options.apiRoot + "/repositories/" + id + "/typography" + branchQuery, options.token),
+      apiGet(options.apiRoot + "/repositories/" + id + "/font-assets" + branchQuery, options.token)
+    ]);
+    if (responses.some(function (data) { return data.branch !== options.branch || data.version !== responses[0].version; })) {
+      throw new Error("Der Branch wurde während des Ladens geändert. Bitte den Import erneut starten.");
+    }
+    const allObjects = array(responses[0].objects);
+    const allTypography = array(responses[1].typography);
+    const rawTypography = allTypography.filter(function (item) { return item && validName(item.name) && item.id; });
+    const rawColors = allObjects.filter(function (item) { return normalizeType(item.type) === "color" && validName(item.name); });
+    const uniqueStyles = uniqueNamedObjects(rawTypography);
+    const uniqueColors = uniqueNamedObjects(rawColors);
+    const typography = uniqueStyles.items;
+    const fontAssets = array(responses[2].fontAssets);
+    const colors = uniqueColors.items;
+    const stylesById = objectMap(typography);
+    const fontsById = objectMap(fontAssets);
+    const colorsById = objectMap(colors);
+    const neededFontIds = Object.create(null);
+    typography.forEach(function (style) { if (style.fontAssetId) neededFontIds[String(style.fontAssetId)] = true; });
+    const neededFonts = Object.keys(neededFontIds).map(function (fontId) { return fontsById[fontId]; }).filter(Boolean);
+    const missingFonts = Object.keys(neededFontIds).filter(function (fontId) { return !fontsById[fontId]; });
+
+    let downloaded = 0;
+    let alreadyPresent = 0;
+    if (neededFonts.length) {
+      if (!doc.saved || doc.isCloudDocument) throw new Error("Das Dokument muss lokal gespeichert sein, um Document Fonts zu verwenden.");
+      options.setStatus("Bitte den Ordner der gespeicherten INDD-Datei auswählen …", false);
+      const documentFonts = await chooseDocumentFontsFolder(doc);
+      for (let i = 0; i < neededFonts.length; i++) {
+        const asset = neededFonts[i];
+        if (!asset.fileUrl || !/^https:\/\//i.test(asset.fileUrl)) { missingFonts.push(asset.id); continue; }
+        options.setStatus("Schriftdateien werden geladen (" + (i + 1) + "/" + neededFonts.length + ") …", false);
+        const result = await downloadFont(asset, documentFonts, options.token, neededFonts);
+        if (result === "downloaded") downloaded++;
+        else if (result === "present") alreadyPresent++;
+        else missingFonts.push(asset.id);
+      }
+    }
+
+    // No InDesign document objects are changed until the Install button reaches this point.
+    options.setStatus("Farben und Absatzformate werden angewendet …", false);
+    let colorCount = 0;
+    let styleCount = 0;
+    let failed = uniqueStyles.duplicates + uniqueColors.duplicates + allTypography.length - rawTypography.length;
+    let invalidColors = 0;
+    colors.forEach(function (color) {
+      try {
+        const count = importColor(doc, color, options.rgb, options.cmyk);
+        if (count) colorCount += count; else invalidColors++;
+      } catch (_) { failed++; safeLog("Farbe ausgelassen"); }
+    });
+    const nativeStyles = Object.create(null);
+    typography.forEach(function (style) {
+      try {
+        let nativeStyle = doc.paragraphStyles.itemByName(style.name);
+        if (nativeStyle && nativeStyle.isValid && !hasDesignVaultLabel(nativeStyle)) {
+          failed++;
+          return;
+        }
+        if (!nativeStyle || !nativeStyle.isValid) nativeStyle = doc.paragraphStyles.add({ name: style.name });
+        if (isBuiltInParagraphStyle(nativeStyle)) { failed++; return; }
+        if (typeof nativeStyle.insertLabel === "function") nativeStyle.insertLabel("DesignVault.id", String(style.id));
+        nativeStyles[String(style.id)] = nativeStyle;
+      } catch (_) { failed++; safeLog("Absatzformat ausgelassen"); }
+    });
+    const cyclic = findBasedOnCycles(typography, stylesById);
+    failed += Object.keys(cyclic).length;
+    typography.forEach(function (style) {
+      const nativeStyle = nativeStyles[String(style.id)];
+      const baseId = style.basedOn && String(style.basedOn);
+      if (!nativeStyle || !baseId || cyclic[String(style.id)]) return;
+      if (nativeStyles[baseId]) {
+        try { nativeStyle.basedOn = nativeStyles[baseId]; }
+        catch (_) { failed++; safeLog("Based-on-Referenz nicht übernommen"); }
+      } else failed++;
+    });
+    typography.forEach(function (style) {
+      const nativeStyle = nativeStyles[String(style.id)];
+      if (!nativeStyle) return;
+      try {
+        failed += applyParagraphProperties(nativeStyle, style, fontsById, colorsById, doc);
+        if (style.description && typeof nativeStyle.insertLabel === "function") nativeStyle.insertLabel("DesignVault.description", String(style.description));
+        const nextId = style.nextStyle && String(style.nextStyle);
+        if (nextId) {
+          if (nativeStyles[nextId]) nativeStyle.nextStyle = nativeStyles[nextId];
+          else failed++;
+        }
+        styleCount++;
+      } catch (_) { failed++; safeLog("Eigenschaften eines Absatzformats ausgelassen"); }
+    });
+
+    const parts = ["Farbfelder: " + colorCount, "Absatzformate: " + styleCount, "Schriftdateien gespeichert: " + downloaded];
+    if (alreadyPresent) parts.push("bereits vorhanden: " + alreadyPresent);
+    if (invalidColors) parts.push("ungültige/fehlende Farbwerte: " + invalidColors);
+    if (missingFonts.length) parts.push("FontAssets fehlen: " + missingFonts.length);
+    if (failed) parts.push("Einträge mit nicht unterstützten oder ungültigen Werten: " + failed);
+    if (downloaded) parts.push("InDesign kann Document Fonts ggf. erst nach erneutem Öffnen des Dokuments laden.");
+    options.setStatus(parts.join(" · "), false);
+    await showResult(parts.join("\n"));
+  }
+
+  async function chooseDocumentFontsFolder(doc) {
+    let selected;
+    try { selected = await localFileSystem.getFolder(); }
+    catch (_) { throw new Error("Kein Zugriff auf den Dokumentordner. Im Ordnerdialog den Ordner der INDD-Datei auswählen."); }
+    if (!selected) throw new Error("Ordnerauswahl abgebrochen; es wurden keine Dokumentobjekte importiert.");
+    const expected = documentDirectoryPath(doc);
+    if (!expected) throw new Error("Der Ordner der gespeicherten INDD-Datei konnte nicht ermittelt werden. Die FontAssets wurden nicht kopiert.");
+    if (normalizePath(selected.nativePath) !== normalizePath(expected)) {
+      throw new Error("Bitte den Ordner auswählen, in dem die aktuell geöffnete INDD-Datei gespeichert ist.");
+    }
+    let fontsFolder = null;
+    const entries = await selected.getEntries();
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].isFolder && entries[i].name === "Document Fonts") { fontsFolder = entries[i]; break; }
+    }
+    if (!fontsFolder) fontsFolder = await selected.createFolder("Document Fonts");
+    return fontsFolder;
+  }
+
+  function documentDirectoryPath(doc) {
+    try {
+      const file = doc.filePath || doc.fullName;
+      if (file && file.parent && file.parent.nativePath) return file.parent.nativePath;
+      if (file && file.parent && (file.parent.fsName || file.parent.fullName)) return file.parent.fsName || file.parent.fullName;
+      const path = file && (file.nativePath || file.fsName || file.fullName || String(file));
+      if (typeof path !== "string" || !path || path === "[object Object]") return null;
+      const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+      return slash > 0 ? path.slice(0, slash) : null;
+    } catch (_) { return null; }
+  }
+  function normalizePath(path) { return String(path || "").replace(/\\/g, "/").replace(/\/$/, "").toLowerCase(); }
+  function isBuiltInParagraphStyle(style) {
+    const name = String(style && style.name || "").replace(/^\[|\]$/g, "").trim().toLowerCase();
+    return name === "no paragraph style" || Number(style && style.index) === 0;
+  }
+
+  async function downloadFont(asset, folder, readToken, allNeededAssets) {
+    const extension = String(asset.format || "").toLowerCase();
+    if (!["otf", "ttf", "woff", "woff2"].includes(extension)) return "missing";
+    const rawName = String(asset.fileName || asset.name || (asset.familyName || "font") + "." + extension);
+    let safeName = rawName.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._ -]/g, "_");
+    if (/\.[A-Za-z0-9]+$/.test(safeName)) safeName = safeName.replace(/\.[A-Za-z0-9]+$/, "");
+    if (!safeName.trim()) safeName = "font";
+    const collisions = allNeededAssets.filter(function (other) {
+      const otherName = String(other.fileName || other.name || (other.familyName || "font") + "." + other.format).split(/[\\/]/).pop().replace(/\.[A-Za-z0-9]+$/, "");
+      return other.id !== asset.id && otherName.toLowerCase() === safeName.toLowerCase();
+    });
+    const suffix = collisions.length ? "-" + String(asset.id || "font").replace(/[^A-Za-z0-9]/g, "").slice(-8) : "";
+    const filename = safeName + suffix + "." + extension;
+    const entries = await folder.getEntries();
+    let file = entries.find(function (entry) { return entry.isFile && entry.name === filename; });
+    if (file && asset.sha256 && await matchesSha256(file, asset.sha256)) return "present";
+    let response;
+    try { response = await fetch(asset.fileUrl, { method: "GET", headers: { Authorization: "Bearer " + readToken } }); }
+    catch (_) { return "missing"; }
+    if (!response.ok) return "missing";
+    const bytes = await response.arrayBuffer();
+    if (asset.fileSize && bytes.byteLength !== Number(asset.fileSize)) return "missing";
+    if (asset.sha256 && !(await bufferMatchesSha256(bytes, asset.sha256))) return "missing";
+    if (!file) file = await folder.createFile(filename, { overwrite: true });
+    await file.write(bytes);
+    return "downloaded";
+  }
+
+  async function matchesSha256(file, expected) {
+    if (!globalThis.crypto || !crypto.subtle) return false;
+    try { return await bufferMatchesSha256(await file.read({ format: "binary" }), expected); }
+    catch (_) { return false; }
+  }
+  async function bufferMatchesSha256(bytes, expected) {
+    if (!globalThis.crypto || !crypto.subtle || !(bytes instanceof ArrayBuffer)) return false;
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const actual = Array.from(new Uint8Array(digest)).map(function (byte) { return byte.toString(16).padStart(2, "0"); }).join("");
+    return actual.toLowerCase() === String(expected).toLowerCase();
+  }
+
+  function importColor(doc, object, useRgb, useCmyk) {
+    const hex = parseHex(object.rgb || object.value);
+    const rgbValue = hex || parseRgb(object.rgb || object.value);
+    const cmykValue = parseCmyk(object.cmyk);
+    const hasRgb = useRgb && rgbValue;
+    const hasCmyk = useCmyk && cmykValue;
+    let count = 0;
+    if (hasRgb && upsertColor(doc, object.name, rgbValue, ColorSpace.RGB, object.id)) count++;
+    if (hasCmyk) {
+      const swatchName = hasRgb ? object.name + " (CMYK)" : object.name;
+      if (upsertColor(doc, swatchName, cmykValue, ColorSpace.CMYK, object.id)) count++;
+    }
+    return count;
+  }
+
+  function upsertColor(doc, name, values, space, designVaultId) {
+    if (isBuiltInColorName(name)) return null;
+    let swatch = doc.colors.itemByName(name);
+    const model = ColorModel.process;
+    if (!swatch || !swatch.isValid) swatch = doc.colors.add({ name: name, model: model, space: space, colorValue: values });
+    else {
+      if (!hasDesignVaultLabel(swatch)) return null;
+      swatch.model = model;
+      swatch.space = space;
+      swatch.colorValue = values;
+    }
+    if (designVaultId && typeof swatch.insertLabel === "function") swatch.insertLabel("DesignVault.id", String(designVaultId));
+    return swatch;
+  }
+
+  function hasDesignVaultLabel(object) {
+    try { return typeof object.extractLabel === "function" && !!object.extractLabel("DesignVault.id"); }
+    catch (_) { return false; }
+  }
+
+  function isBuiltInColorName(name) {
+    const normalized = String(name || "").replace(/^\[|\]$/g, "").trim().toLowerCase();
+    return ["none", "paper", "black", "registration", "cyan", "magenta", "yellow"].includes(normalized);
+  }
+
+  function parseHex(value) {
+    if (typeof value !== "string") return null;
+    const match = value.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!match) return null;
+    let hex = match[1];
+    if (hex.length === 3) hex = hex.split("").map(function (part) { return part + part; }).join("");
+    return [0, 2, 4].map(function (index) { return parseInt(hex.slice(index, index + 2), 16); });
+  }
+  function parseRgb(value) {
+    if (typeof value !== "string") return null;
+    const match = value.match(/^rgba?\(\s*(\d+(?:\.\d+)?%?)\s*[, ]\s*(\d+(?:\.\d+)?%?)\s*[, ]\s*(\d+(?:\.\d+)?%?)/i);
+    if (!match) return null;
+    const values = match.slice(1, 4).map(function (component) {
+      const number = parseFloat(component);
+      return component.endsWith("%") ? (number >= 0 && number <= 100 ? number * 2.55 : NaN) : number;
+    });
+    return values.every(function (number) { return Number.isFinite(number) && number >= 0 && number <= 255; }) ? values : null;
+  }
+  function parseCmyk(value) {
+    let values = null;
+    if (Array.isArray(value)) values = value.slice(0, 4).map(function (item) { return item === null || item === "" ? NaN : Number(item); });
+    else if (value && typeof value === "object") values = [value.c, value.m, value.y, value.k].map(function (item) { return item === null || item === undefined || item === "" ? NaN : Number(item); });
+    else if (typeof value === "string") {
+      const matches = value.match(/\d+(?:\.\d+)?/g);
+      if (matches && matches.length >= 4) values = matches.slice(0, 4).map(Number);
+    }
+    if (!values || values.length !== 4 || !values.every(function (number) { return Number.isFinite(number) && number >= 0 && number <= 100; })) return null;
+    return values;
+  }
+
+  function findBasedOnCycles(styles, byId) {
+    const state = Object.create(null);
+    const cyclic = Object.create(null);
+    function visit(id, trail) {
+      if (state[id] === 2) return;
+      if (state[id] === 1) {
+        const start = trail.indexOf(id);
+        trail.slice(start < 0 ? 0 : start).forEach(function (item) { cyclic[item] = true; });
+        cyclic[id] = true;
+        return;
+      }
+      state[id] = 1;
+      const current = byId[id];
+      const base = current && current.basedOn ? String(current.basedOn) : "";
+      if (base && byId[base]) visit(base, trail.concat(id));
+      state[id] = 2;
+    }
+    styles.forEach(function (style) { if (style.id) visit(String(style.id), []); });
+    return cyclic;
+  }
+
+  const SIMPLE_PROPERTIES = [
+    "tracking", "kerningMethod", "horizontalScale", "verticalScale", "underline", "strikeThru", "noBreak",
+    "baselineShift", "fillTint", "strokeWeight", "strokeTint", "leftIndent", "rightIndent", "firstLineIndent", "lastLineIndent",
+    "spaceBefore", "spaceAfter", "desiredWordSpacing", "minimumWordSpacing", "maximumWordSpacing", "desiredLetterSpacing",
+    "minimumLetterSpacing", "maximumLetterSpacing", "hyphenation", "hyphenateAfterFirst", "hyphenateBeforeLast",
+    "hyphenateCapitalizedWords", "hyphenateWordsLongerThan", "hyphenateLastWord", "hyphenationZone",
+    "hyphenateAcrossColumns", "hyphenateLadderLimit", "keepWithPrevious", "keepAllLinesTogether", "keepFirstLines",
+    "keepLastLines", "keepRuleAboveInFrame", "ruleAbove", "ruleAboveLineWeight", "ruleAboveOffset", "ruleAboveLeftIndent",
+    "ruleAboveRightIndent", "ruleAboveTint", "ruleAboveType", "ruleBelow", "ruleBelowLineWeight", "ruleBelowOffset",
+    "ruleBelowLeftIndent", "ruleBelowRightIndent", "ruleBelowTint", "ruleBelowType", "paragraphShadingOn",
+    "paragraphShadingTint", "paragraphShadingOverprint", "paragraphShadingLeftOffset", "paragraphShadingRightOffset",
+    "paragraphShadingTopOffset", "paragraphShadingBottomOffset", "paragraphBorderOn", "paragraphBorderTint",
+    "paragraphBorderOverprint", "paragraphBorderType", "paragraphBorderLeftOffset", "paragraphBorderRightOffset",
+    "paragraphBorderTopOffset", "paragraphBorderBottomOffset", "paragraphBorderTopLineWeight", "paragraphBorderRightLineWeight",
+    "paragraphBorderBottomLineWeight", "paragraphBorderLeftLineWeight", "composer", "appliedLanguage",
+    "numberingFormat", "numberingLevel", "numberingStartAt",
+    "numberingContinue", "numberingApplyRestartPolicy", "numberingExpression", "bulletsTextAfter", "hyphenWeight"
+  ];
+
+  const MEASUREMENT_PROPERTIES = new Set([
+    "pointSize", "leading", "baselineShift", "strokeWeight", "leftIndent", "rightIndent", "firstLineIndent", "lastLineIndent",
+    "spaceBefore", "spaceAfter", "hyphenationZone", "ruleAboveLineWeight", "ruleAboveOffset", "ruleAboveLeftIndent",
+    "ruleAboveRightIndent", "ruleBelowLineWeight", "ruleBelowOffset", "ruleBelowLeftIndent", "ruleBelowRightIndent",
+    "paragraphShadingLeftOffset", "paragraphShadingRightOffset", "paragraphShadingTopOffset", "paragraphShadingBottomOffset",
+    "paragraphBorderLeftOffset", "paragraphBorderRightOffset", "paragraphBorderTopOffset", "paragraphBorderBottomOffset",
+    "paragraphBorderTopLineWeight", "paragraphBorderRightLineWeight", "paragraphBorderBottomLineWeight", "paragraphBorderLeftLineWeight"
+  ]);
+
+  function applyParagraphProperties(nativeStyle, source, fontAssetsById, colorsById, doc) {
+    let failures = 0;
+    function assign(key, rawValue) {
+      let value = rawValue;
+      if (key === "keepWithNext" && typeof value === "boolean") value = value ? 2 : 0;
+      if (MEASUREMENT_PROPERTIES.has(key) && typeof value === "number") value = value + " pt";
+      try { nativeStyle[key] = value; return true; }
+      catch (_) { failures++; safeLog("DOM-Eigenschaft " + key + " nicht übernommen"); return false; }
+    }
+    const font = source.fontAssetId ? fontAssetsById[String(source.fontAssetId)] : null;
+    const family = (font && font.familyName) || source.appliedFont || source.family;
+    const styleName = source.fontStyle || (font && (font.fontStyle || inferredFontStyle(font))) || source.weight;
+    if (family) assign("appliedFont", String(family));
+    if (styleName) assign("fontStyle", String(styleName));
+    if (source.pointSize !== undefined && source.pointSize !== null && source.pointSize !== "") assign("pointSize", source.pointSize);
+    if (source.leading !== undefined && source.leading !== null && source.leading !== "") {
+      if (source.autoLeading !== true && String(source.leading).trim().toLowerCase() === "auto") assign("leading", Leading.AUTO);
+      else if (source.autoLeading !== true) assign("leading", source.leading);
+    }
+    if (source.autoLeading === true) assign("leading", Leading.AUTO);
+    else if (typeof source.autoLeading === "number" && Number.isFinite(source.autoLeading)) assign("autoLeading", source.autoLeading);
+    if (source.justification) {
+      const justification = enumValue(Justification, source.justification, {
+        left: "leftAlign", left_align: "leftAlign", leftalign: "leftAlign", center: "centerAlign", center_align: "centerAlign",
+        centeralign: "centerAlign", right: "rightAlign", right_align: "rightAlign", rightalign: "rightAlign",
+        justify: "fullyJustified", fully_justified: "fullyJustified", fullyjustified: "fullyJustified"
+      });
+      if (justification !== undefined) assign("justification", justification); else failures++;
+    }
+    if (source.capitalization) {
+      const capitalization = enumValue(Capitalization, source.capitalization, {
+        normal: "normal", all_caps: "allCaps", allcaps: "allCaps", small_caps: "smallCaps", smallcaps: "smallCaps",
+        title_case: "titleCase", titlecase: "titleCase", sentence_case: "sentenceCase", sentencecase: "sentenceCase"
+      });
+      if (capitalization !== undefined) assign("capitalization", capitalization); else failures++;
+    }
+    SIMPLE_PROPERTIES.forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(source, key) || source[key] === null || source[key] === "") return;
+      assign(key, source[key]);
+    });
+    applyEnum("characterAlignment", CharacterAlignment, source.characterAlignment, {
+      baseline: "ALIGN_BASELINE", align_baseline: "ALIGN_BASELINE", em_top: "ALIGN_EM_TOP", em_center: "ALIGN_EM_CENTER",
+      em_bottom: "ALIGN_EM_BOTTOM", icf_top: "ALIGN_ICF_TOP", icf_bottom: "ALIGN_ICF_BOTTOM"
+    });
+    applyEnum("startParagraph", StartParagraph, source.startParagraph, {
+      anywhere: "ANYWHERE", next_column: "NEXT_COLUMN", next_frame: "NEXT_FRAME", next_page: "NEXT_PAGE",
+      next_odd_page: "NEXT_ODD_PAGE", next_even_page: "NEXT_EVEN_PAGE"
+    });
+    applyEnum("ruleAboveWidth", RuleWidth, source.ruleAboveWidth, { text: "TEXT_WIDTH", text_width: "TEXT_WIDTH", column: "COLUMN_WIDTH", column_width: "COLUMN_WIDTH" });
+    applyEnum("ruleBelowWidth", RuleWidth, source.ruleBelowWidth, { text: "TEXT_WIDTH", text_width: "TEXT_WIDTH", column: "COLUMN_WIDTH", column_width: "COLUMN_WIDTH" });
+    applyEnum("bulletsAndNumberingListType", ListType, source.listType || source.bulletsAndNumberingListType, {
+      none: "NO_LIST", bullet: "BULLET_LIST", bullets: "BULLET_LIST", bullet_list: "BULLET_LIST", number: "NUMBERED_LIST",
+      numbered: "NUMBERED_LIST", numbered_list: "NUMBERED_LIST"
+    });
+    applyEnum("bulletsAlignment", ListAlignment, source.bulletAlignment || source.bulletsAlignment, {
+      left: "LEFT_ALIGN", left_align: "LEFT_ALIGN", center: "CENTER_ALIGN", center_align: "CENTER_ALIGN", right: "RIGHT_ALIGN", right_align: "RIGHT_ALIGN"
+    });
+    applyEnum("paragraphDirection", ParagraphDirectionOptions, source.paragraphDirection, {
+      left_to_right: "LEFT_TO_RIGHT_DIRECTION", ltr: "LEFT_TO_RIGHT_DIRECTION", right_to_left: "RIGHT_TO_LEFT_DIRECTION", rtl: "RIGHT_TO_LEFT_DIRECTION"
+    });
+    applyEnum("paragraphJustification", ParagraphJustificationOptions, source.paragraphJustification, {
+      default: "DEFAULT_JUSTIFICATION", arabic: "ARABIC_JUSTIFICATION", naskh: "NASKH_JUSTIFICATION",
+      naskh_tatweel: "NASKH_TATWEEL_JUSTIFICATION", naskh_kashida: "NASKH_KASHIDA_JUSTIFICATION",
+      naskh_tatweel_frac: "NASKH_TATWEEL_JUSTIFICATION_FRAC", naskh_kashida_frac: "NASKH_KASHIDA_JUSTIFICATION_FRAC"
+    });
+    if (source.keepWithNext !== undefined && source.keepWithNext !== null && source.keepWithNext !== "") assign("keepWithNext", source.keepWithNext);
+    if (source.paragraphBorderOffset !== undefined && source.paragraphBorderOffset !== null && source.paragraphBorderOffset !== "") {
+      ["paragraphBorderLeftOffset", "paragraphBorderRightOffset", "paragraphBorderTopOffset", "paragraphBorderBottomOffset"].forEach(function (key) {
+        if (source[key] === undefined || source[key] === null || source[key] === "") assign(key, source.paragraphBorderOffset);
+      });
+    }
+    if (source.paragraphBorderWeight !== undefined && source.paragraphBorderWeight !== null && source.paragraphBorderWeight !== "") {
+      ["paragraphBorderTopLineWeight", "paragraphBorderRightLineWeight", "paragraphBorderBottomLineWeight", "paragraphBorderLeftLineWeight"].forEach(function (key) {
+        if (source[key] === undefined || source[key] === null || source[key] === "") assign(key, source.paragraphBorderWeight);
+      });
+    }
+    if (source.bulletCharacter !== undefined && source.bulletCharacter !== null && source.bulletCharacter !== "") {
+      try {
+        const character = nativeStyle.bulletChar;
+        const codePoint = typeof source.bulletCharacter === "number" ? source.bulletCharacter : String(source.bulletCharacter).codePointAt(0);
+        character.characterValue = codePoint;
+      } catch (_) { failures++; safeLog("Bullet-Zeichen nicht übernommen"); }
+    }
+    ["bulletCharacterStyle", "numberingCharacterStyle"].forEach(function (key) {
+      const sourceKey = key === "bulletCharacterStyle" ? "bulletsCharacterStyle" : key;
+      const styleName = source[key] || source[sourceKey];
+      if (!styleName) return;
+      const characterStyle = doc.characterStyles.itemByName(String(styleName));
+      if (characterStyle && characterStyle.isValid) assign(sourceKey, characterStyle);
+      else failures++;
+    });
+    ["fillColor", "strokeColor", "ruleAboveColor", "ruleBelowColor", "paragraphShadingColor", "paragraphBorderColor"].forEach(function (key) {
+      if (!source[key]) return;
+      const colorData = colorsById[String(source[key])];
+      const colorName = colorData ? colorData.name : String(source[key]);
+      const color = doc.swatches.itemByName(colorName);
+      if (color && color.isValid) {
+        assign(key, color);
+      } else failures++;
+    });
+    return failures;
+
+    function applyEnum(property, enumType, value, names) {
+      if (value === undefined || value === null || value === "") return;
+      const converted = enumValue(enumType, value, names);
+      if (converted === undefined) failures++;
+      else assign(property, converted);
+    }
+  }
+
+  function enumValue(enumType, value, names) {
+    if (!enumType || typeof value !== "string") return undefined;
+    const key = value.trim().toLowerCase().replace(/^[^.]+\./, "").replace(/[\s-]+/g, "_");
+    const member = names[key] || value;
+    return enumType[member];
+  }
+  function inferredFontStyle(font) {
+    if (font.fontStyle) return font.fontStyle;
+    if (String(font.style || "").toLowerCase() === "italic") return "Italic";
+    const weights = { 100: "Thin", 200: "Extra Light", 300: "Light", 400: "Regular", 500: "Medium", 600: "Semi Bold", 700: "Bold", 800: "Extra Bold", 900: "Black" };
+    return weights[Number(font.weight)] || "Regular";
+  }
+  function safeLog(message) {
+    // Keep internal logs free of tokens, API bodies, exception details, and local paths.
+    try { console.warn("[DesignVault] " + message); } catch (_) { /* no-op */ }
+  }
+  async function showResult(message) {
+    const dialog = element("dialog");
+    const panel = element("div", undefined, dialog);
+    panel.style.fontFamily = "sans-serif";
+    panel.style.padding = "8px";
+    element("h3", "DesignVault-Import abgeschlossen", panel);
+    const text = element("pre", message, panel);
+    text.style.whiteSpace = "pre-wrap";
+    const close = button(panel, "Schließen", true);
+    close.addEventListener("click", function () { dialog.close(); });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    await new Promise(function (resolve) { dialog.addEventListener("close", function () { dialog.remove(); resolve(); }, { once: true }); });
+  }
+
+  try { await showDialog(); }
+  catch (error) {
+    try { console.error("[DesignVault] Script konnte nicht gestartet werden:", error && error.message ? error.message : "unknown error"); } catch (_) { /* no-op */ }
+  }
+})();

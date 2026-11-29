@@ -24,6 +24,13 @@ paths:
         '201': { description: Repository created }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+  /session:
+    get:
+      summary: Resolve the repository and permission from a repository-scoped bearer token
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Repository details and token permission }
+        '401': { $ref: '#/components/responses/Error' }
   /repositories/{id}:
     parameters:
       - { $ref: '#/components/parameters/RepositoryId' }
@@ -39,11 +46,115 @@ paths:
     parameters:
       - { $ref: '#/components/parameters/RepositoryId' }
     get:
-      summary: List repository design objects (initially empty)
+      summary: List objects from a selected branch (defaults to main)
+      parameters:
+        - { name: branch, in: query, required: false, schema: { type: string, default: main } }
       security: [{ bearerToken: [] }]
       responses:
-        '200': { description: Object collection }
+        '200': { description: Object collection with branch and version }
         '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+    post:
+      summary: Create or update design objects on a branch (write token required)
+      parameters:
+        - { name: branch, in: query, required: false, schema: { type: string, default: main } }
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [objects]
+              properties:
+                objects:
+                  type: array
+                  items: { $ref: '#/components/schemas/DesignObject' }
+      responses:
+        '200': { description: Saved objects and updated branch version }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/typography:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+      - { name: branch, in: query, required: false, schema: { type: string, default: main } }
+    get:
+      summary: Read complete paragraph style objects for a branch (read token required)
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Typography objects with stable IDs, font asset references, branch, and version }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/font-assets:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+      - { name: branch, in: query, required: false, schema: { type: string, default: main } }
+    get:
+      summary: Read font assets referenced by typography objects for a branch (read token required)
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Font metadata and storage/download references with branch and version }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/branches:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    get:
+      summary: List repository branches
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Branch names and current versions }
+    post:
+      summary: Create a branch copied from an existing branch (write token required)
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 100 }
+                from: { type: string, default: main }
+      responses:
+        '201': { description: Branch created }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/export:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+      - { name: branch, in: query, required: false, schema: { type: string, default: main } }
+      - { name: format, in: query, required: false, schema: { type: string, enum: [json, css], default: json } }
+    get:
+      summary: Export the selected branch and its current version
+      security: [{ bearerToken: [] }]
+      responses:
+        '200': { description: Standard data envelope containing branch-specific export content, branch, and version }
+        '404': { $ref: '#/components/responses/Error' }
+  /repositories/{id}/imports:
+    parameters:
+      - { $ref: '#/components/parameters/RepositoryId' }
+    post:
+      summary: Import an IDML file or font file into a branch (write token required)
+      parameters:
+        - { name: branch, in: query, required: false, schema: { type: string, default: main } }
+      security: [{ bearerToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [format, file]
+              properties:
+                format: { type: string, enum: [idml, font] }
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: Imported objects and updated branch version }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '501': { description: Required server extension is unavailable }
   /repositories/{id}/history:
     parameters:
       - { $ref: '#/components/parameters/RepositoryId' }
@@ -103,6 +214,37 @@ components:
       required: true
       schema: { type: string, description: Repository UUID or public 32-character link slug }
   schemas:
+    DesignObject:
+      type: object
+      required: [type, name]
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        type: { type: string }
+        name: { type: string }
+        fontAssetId: { type: string, description: Stable ID of a fontAsset object }
+        basedOn: { type: string, description: Stable ID of another typography object }
+        nextStyle: { type: string, description: Stable ID of another typography object }
+        appliedFont: { type: string }
+        fontStyle: { type: string }
+        pointSize: { type: number }
+        leading: { type: number }
+        tracking: { type: number }
+        justification: { type: string }
+        value: { type: string }
+        description: { type: string }
+        family: { type: string }
+        weight: { type: string }
+        fileUrl: { type: string, format: uri }
+        format: { type: string }
+        familyName: { type: string }
+        fileName: { type: string }
+        style: { type: string, enum: [normal, italic] }
+        fileSize: { type: integer }
+        mimeType: { type: string }
+        storageRef: { type: string }
+        uploadedAt: { type: string, format: date-time }
+        sha256: { type: string }
     Error:
       type: object
       required: [error]
