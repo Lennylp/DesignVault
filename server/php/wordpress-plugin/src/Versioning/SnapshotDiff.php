@@ -1,0 +1,121 @@
+<?php
+namespace DesignVault\Versioning;
+
+if (!defined('ABSPATH')) { exit; }
+
+/**
+ * Pure comparison of two design-system snapshots, keyed by stable object id.
+ *
+ * A snapshot is: { colors: [...], fonts: [...], paragraphStyles: [...] }.
+ * No WordPress dependency, so the diff, equality check and automatic change
+ * description can be unit-tested in isolation and reused by the versioning
+ * engine, the compare view and the IDML exporter.
+ */
+final class SnapshotDiff {
+    const CATEGORIES = array('colors', 'fonts', 'paragraphStyles');
+
+    /** True when both snapshots are semantically identical (order-independent). */
+    public static function equal($a, $b) {
+        return self::canonical($a) === self::canonical($b);
+    }
+
+    /** Canonical JSON: each category sorted by id, each object's keys sorted. */
+    public static function canonical($system) {
+        $out = array();
+        foreach (self::CATEGORIES as $cat) {
+            $items = isset($system[$cat]) && is_array($system[$cat]) ? $system[$cat] : array();
+            $byId = array();
+            foreach ($items as $item) {
+                if (!is_array($item)) { continue; }
+                ksort($item);
+                $byId[(string) ($item['id'] ?? '')] = $item;
+            }
+            ksort($byId);
+            $out[$cat] = array_values($byId);
+        }
+        return function_exists('wp_json_encode') ? wp_json_encode($out) : json_encode($out);
+    }
+
+    /**
+     * Structured diff per category: added / removed / changed (with per-field
+     * from/to). Used by the compare view.
+     */
+    public static function diff($old, $new) {
+        $result = array();
+        foreach (self::CATEGORIES as $cat) {
+            $oldById = self::byId($old, $cat);
+            $newById = self::byId($new, $cat);
+            $added = array();
+            $removed = array();
+            $changed = array();
+            foreach ($newById as $id => $obj) {
+                if (!isset($oldById[$id])) { $added[] = $obj; }
+            }
+            foreach ($oldById as $id => $obj) {
+                if (!isset($newById[$id])) { $removed[] = $obj; continue; }
+                $fields = self::fieldChanges($obj, $newById[$id]);
+                if ($fields) { $changed[] = array('id' => $id, 'name' => $newById[$id]['name'] ?? $id, 'fields' => $fields); }
+            }
+            $result[$cat] = array('added' => $added, 'removed' => $removed, 'changed' => $changed);
+        }
+        return $result;
+    }
+
+    /**
+     * Human-readable, German change description (see spec §2.2). Returns one line
+     * per change; empty string means no changes.
+     */
+    public static function describe($old, $new) {
+        $labels = array('colors' => 'Farbe', 'fonts' => 'Font', 'paragraphStyles' => 'Absatzformat');
+        $lines = array();
+        $diff = self::diff($old, $new);
+        foreach (self::CATEGORIES as $cat) {
+            $label = $labels[$cat];
+            foreach ($diff[$cat]['added'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' hinzugefügt'; }
+            foreach ($diff[$cat]['removed'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' gelöscht'; }
+            foreach ($diff[$cat]['changed'] as $change) {
+                if ($cat === 'colors' && isset($change['fields']['value'])) {
+                    $from = self::valueString($change['fields']['value']['from']);
+                    $to = self::valueString($change['fields']['value']['to']);
+                    $lines[] = ($change['name'] ?? $change['id']) . ': ' . $from . ' → ' . $to;
+                } else {
+                    $lines[] = $label . ' ' . ($change['name'] ?? $change['id']) . ' geändert';
+                }
+            }
+        }
+        return implode("\n", $lines);
+    }
+
+    private static function nameOf($cat, $obj) {
+        if ($cat === 'fonts') {
+            return trim(((string) ($obj['family'] ?? '')) . ' ' . ((string) ($obj['style'] ?? ''))) ?: (string) ($obj['id'] ?? '');
+        }
+        return (string) ($obj['name'] ?? ($obj['id'] ?? ''));
+    }
+
+    private static function valueString($value) {
+        if (is_array($value)) { return implode(' ', array_map('strval', $value)); }
+        return (string) $value;
+    }
+
+    private static function byId($system, $cat) {
+        $out = array();
+        $items = isset($system[$cat]) && is_array($system[$cat]) ? $system[$cat] : array();
+        foreach ($items as $item) {
+            if (is_array($item) && isset($item['id'])) { $out[(string) $item['id']] = $item; }
+        }
+        return $out;
+    }
+
+    private static function fieldChanges($before, $after) {
+        $fields = array();
+        $keys = array_unique(array_merge(array_keys($before), array_keys($after)));
+        foreach ($keys as $key) {
+            if ($key === 'id') { continue; }
+            $a = $before[$key] ?? null;
+            $b = $after[$key] ?? null;
+            if ($a !== $b) { $fields[$key] = array('from' => $a, 'to' => $b); }
+        }
+        return $fields;
+    }
+}
