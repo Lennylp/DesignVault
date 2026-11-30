@@ -18,8 +18,14 @@ final class Validator {
         $styles = self::index($system, 'paragraphStyles');
 
         foreach (self::items($system, 'colors') as $color) {
-            if (!isset($color['value']) || $color['value'] === '' || $color['value'] === array()) {
-                $errors[] = self::err('value', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt einen Farbwert.');
+            // A color may carry RGB, CMYK, Pantone and RAL — all maintained by
+            // hand, never converted. At least one representation must be present.
+            $hasRgb = isset($color['rgb']) && is_array($color['rgb']) && $color['rgb'] !== array();
+            $hasCmyk = isset($color['cmyk']) && is_array($color['cmyk']) && $color['cmyk'] !== array();
+            $hasPantone = isset($color['pantone']) && trim((string) $color['pantone']) !== '';
+            $hasRal = isset($color['ral']) && trim((string) $color['ral']) !== '';
+            if (!$hasRgb && !$hasCmyk && !$hasPantone && !$hasRal) {
+                $errors[] = self::err('value', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt mindestens einen Farbwert (RGB, CMYK, Pantone oder RAL).');
             }
         }
 

@@ -74,12 +74,21 @@ final class SnapshotDiff {
             foreach ($diff[$cat]['added'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' hinzugefügt'; }
             foreach ($diff[$cat]['removed'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' gelöscht'; }
             foreach ($diff[$cat]['changed'] as $change) {
-                if ($cat === 'colors' && isset($change['fields']['value'])) {
-                    $from = self::valueString($change['fields']['value']['from']);
-                    $to = self::valueString($change['fields']['value']['to']);
-                    $lines[] = ($change['name'] ?? $change['id']) . ': ' . $from . ' → ' . $to;
+                $display = $change['name'] ?? $change['id'];
+                if ($cat === 'colors') {
+                    $reps = array('rgb' => 'RGB', 'cmyk' => 'CMYK', 'pantone' => 'Pantone', 'ral' => 'RAL');
+                    $emitted = false;
+                    foreach ($reps as $field => $repLabel) {
+                        if (isset($change['fields'][$field])) {
+                            $from = self::valueString($change['fields'][$field]['from']);
+                            $to = self::valueString($change['fields'][$field]['to']);
+                            $lines[] = $display . ' ' . $repLabel . ': ' . ($from === '' ? '–' : $from) . ' → ' . ($to === '' ? '–' : $to);
+                            $emitted = true;
+                        }
+                    }
+                    if (!$emitted) { $lines[] = $label . ' ' . $display . ' geändert'; }
                 } else {
-                    $lines[] = $label . ' ' . ($change['name'] ?? $change['id']) . ' geändert';
+                    $lines[] = $label . ' ' . $display . ' geändert';
                 }
             }
         }
