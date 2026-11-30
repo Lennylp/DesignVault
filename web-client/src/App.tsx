@@ -336,6 +336,7 @@ function normalize(snapshot: DesignSystem | undefined): DesignSystem {
       cmyk: Array.isArray(color.cmyk) ? color.cmyk : [],
       pantone: color.pantone ?? '',
       ral: color.ral ?? '',
+      notes: color.notes ?? '',
     })),
     fonts: snapshot?.fonts ?? [],
     paragraphStyles: snapshot?.paragraphStyles ?? [],
@@ -356,7 +357,7 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
   function update(id: string, p: Partial<Color>) { onChange(colors.map(c => c.id === id ? { ...c, ...p } : c)) }
   function add() {
     const taken = new Set(colors.map(c => c.id))
-    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', hex: '#000000', rgb: [0, 0, 0], cmyk: [0, 0, 0, 100], pantone: '', ral: '' }])
+    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', hex: '#000000', rgb: [0, 0, 0], cmyk: [0, 0, 0, 100], pantone: '', ral: '', notes: '' }])
   }
   function remove(id: string) { onChange(colors.filter(c => c.id !== id)) }
   function hexToCmyk(color: Color) {
@@ -380,9 +381,9 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
         const cmyk = color.cmyk.length === 4 ? color.cmyk : [0, 0, 0, 0]
         return <div key={color.id} className="object-card color-card" style={cardError(errorsById[color.id])}>
           <div className="color-swatch" style={{ background: swatchColor(color) }} aria-hidden />
+          <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" onClick={() => remove(color.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
           <div className="field-row">
             <label className="df">{t('name')}<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
-            <div className="record-actions"><code className="color-id">{color.id}</code>{canWrite && <button className="icon-button danger" onClick={() => remove(color.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
           </div>
           <div className="conversion-row">
             <label className="df">{t('hexLabel')}<input value={color.hex} disabled={!canWrite} placeholder="#a85f7d" onChange={e => { update(color.id, { hex: e.target.value }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>
@@ -401,6 +402,9 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
           <div className="field-row">
             <label className="df">RAL<input value={color.ral} disabled={!canWrite} placeholder="RAL 5015" onChange={e => update(color.id, { ral: e.target.value })} /></label>
           </div>
+          <div className="field-row">
+            <label className="df">{t('notes')}<textarea value={color.notes ?? ''} disabled={!canWrite} placeholder={t('notesPlaceholder')} onChange={e => update(color.id, { notes: e.target.value })} /></label>
+          </div>
           <p className="conversion-note">{t('colorConversionNote')}</p>
           {conversionErrors[color.id] && <div className="field-error" role="alert">{conversionErrors[color.id]}</div>}
           {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
@@ -416,12 +420,8 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
 
 function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, onError }: { system: DesignSystem; canWrite: boolean; token: string; repoId: string; errorsById: Record<string, string[]>; onChange: (fonts: Font[]) => void; onError: (m: string) => void }) {
   const [uploading, setUploading] = useState(false)
+  const [previewText, setPreviewText] = useState('AaBbCc 123')
   const fonts = system.fonts
-  const families = useMemo(() => {
-    const groups = new Map<string, Font[]>()
-    fonts.forEach(font => groups.set(font.family, [...(groups.get(font.family) ?? []), font]))
-    return Array.from(groups.entries())
-  }, [fonts])
   const usedFontIds = useMemo(() => new Set(system.paragraphStyles.map(p => p.fontId)), [system.paragraphStyles])
   function update(id: string, p: Partial<Font>) { onChange(fonts.map(f => f.id === id ? { ...f, ...p } : f)) }
   function remove(id: string) { if (usedFontIds.has(id)) return; onChange(fonts.filter(f => f.id !== id)) }
@@ -444,11 +444,12 @@ function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, on
   }
 
   return <div>
-    <div className="section-heading"><div><h1>{t('sectionsFonts')}</h1><p>{t('fontsCount', { count: fonts.length })}</p></div></div>
+    <div className="section-heading fonts-heading"><div><h1>{t('sectionsFonts')}</h1><p>{t('fontsCount', { count: fonts.length })}</p></div><input className="font-preview-input" aria-label={t('previewText')} placeholder={t('previewTextPlaceholder')} value={previewText} onChange={event => setPreviewText(event.target.value)} /></div>
     <div className="object-list">
-      {families.map(([family, cuts]) => <section className="font-family-group" key={family}>
-        <h2>{family}</h2>
-        {cuts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
+      {fonts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
+          {font.file && <style>{`@font-face{font-family:"dv-preview-${cssFontId(font.id)}";src:url("${font.file.replace(/["\\]/g, '')}");font-style:normal;font-weight:400;font-display:swap;}`}</style>}
+          <div className="font-preview" style={font.file ? { fontFamily: `"dv-preview-${cssFontId(font.id)}", sans-serif` } : undefined} aria-label={`${font.family} ${font.style} preview`}>{previewText || font.family}</div>
+          <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
           <div className="field-row">
             <label className="df">{t('family')}<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
           </div>
@@ -463,15 +464,15 @@ function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, on
             {font.file && <a className="file-link" href={font.file} download target="_blank" rel="noreferrer"><Download size={14} />{t('fontDownload')}</a>}
             <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? t('used') : t('unused')}</span>
           </div>
-          <div className="record-actions"><code className="color-id">{font.id}</code>{canWrite && <button className="icon-button danger" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
           {errorsById[font.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
         </div>)}
-      </section>)}
       {fonts.length === 0 && <div className="empty-state"><h3>{t('noFonts')}</h3><p>{t('uploadFontsHint')}</p></div>}
     </div>
     {canWrite && <label className="add-at-bottom"><Upload size={16} /> {uploading ? t('uploading') : t('upload')}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label>}
   </div>
 }
+
+function cssFontId(value: string) { return value.replace(/[^a-zA-Z0-9_-]/g, '-') }
 
 /* ------------------------------------------------------------- Paragraph styles */
 
@@ -509,7 +510,7 @@ function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { sys
         <div className="field-row">
           <label className="df">{t('nextStyle')}<select value={style.nextStyleId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { nextStyleId: e.target.value || null })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         </div>
-        <div className="record-actions"><code className="color-id">{style.id}</code>{canWrite && <button className="icon-button danger" onClick={() => remove(style.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
+        <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" onClick={() => remove(style.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
         {errorsById[style.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
       </div>)}
       {styles.length === 0 && <div className="empty-state"><h3>{t('noParagraphStyles')}</h3><p>{t('addFirstParagraphStyle')}</p></div>}
@@ -543,7 +544,7 @@ function ResourcesEditor({ resources, canWrite, onChange }: { resources: Resourc
         </div>
         {resource.type === 'image' && isHttpUrl(resource.url) && <img className="resource-preview" src={resource.url} alt={resource.name || t('resourceImage')} loading="lazy" />}
         {isHttpUrl(resource.url) && <a className="resource-open" href={resource.url} target="_blank" rel="noreferrer"><ExternalLink size={15} />{t('resourceOpen')}</a>}
-        <div className="record-actions"><code className="color-id">{resource.id}</code>{canWrite && <button className="icon-button danger" type="button" aria-label={t('delete')} onClick={() => remove(resource.id)}><Trash2 size={15} /></button>}</div>
+        <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" type="button" aria-label={t('delete')} onClick={() => remove(resource.id)}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
       </article>)}
       {resources.length === 0 && <div className="empty-state"><h3>{t('resourcesEmpty')}</h3><p>{t('resourcesEmptyDescription')}</p></div>}
     </div>

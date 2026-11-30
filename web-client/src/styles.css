@@ -137,6 +137,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .quick-entry-error { grid-column: 1/-1; margin: 0; color: var(--danger,#c01c28); font-size: 11px; overflow-wrap: anywhere; }
 .quick-notice { margin: 0 0 12px; color: var(--accent); font-size: 12px; }
 .language-select select { min-width: 76px; }
+/* Keep internal record IDs out of the user-facing editor. */
+.color-id { display: none !important; }
+.object-list .object-card { position: relative; padding-top: 48px; }
+.object-card .record-actions { position: absolute; top: 10px; right: 12px; z-index: 2; margin: 0; }
+.delete-record { width: auto; min-height: 34px; height: 34px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #c0392b; border-radius: 7px; background: #c0392b; color: #fff; font-size: 11px; }
+.delete-record:hover:not(:disabled) { background: #a92f24; color: #fff; }
+.df textarea { width: 100%; min-width: 0; min-height: 84px; padding: 9px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-transform: none; letter-spacing: 0; resize: vertical; }
+.font-preview { width: 100%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 3px 0 8px; color: var(--ink); font-size: 30px; line-height: 1.2; }
+.fonts-heading { align-items: flex-start; gap: 20px; }
+.font-preview-input { width: min(360px,42%); min-width: 180px; height: 42px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font-family: inherit; font-size: 13px; }
+@media(max-width:640px) { .fonts-heading { flex-direction: column; align-items: stretch; } .font-preview-input { width: 100%; min-width: 0; } .font-preview { font-size: 25px; } }
 @media(max-width:640px) {
   .open-card { padding: 18px; }
   .entry-button-row { grid-template-columns: 1fr; }

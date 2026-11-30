@@ -25,6 +25,7 @@ export interface Color {
   cmyk: number[]   // [c, m, y, k] 0–100
   pantone: string
   ral: string
+  notes?: string
 }
 
 export interface Font {
