@@ -81,11 +81,11 @@ function ErrorBanner({ message, onDismiss }: { message: string; onDismiss: () =>
   return <div className="error-banner" role="alert"><span className="error-icon">!</span><span>{message}</span><button type="button" className="dismiss-error" onClick={onDismiss} aria-label={t('close')}><X size={14} /></button></div>
 }
 
-const SECTIONS: { key: Section; label: string }[] = [
-  { key: 'colors', label: 'Farben' },
-  { key: 'fonts', label: 'Fonts' },
-  { key: 'paragraphStyles', label: 'Absatzformate' },
-  { key: 'history', label: 'Versionshistorie' },
+const SECTIONS: { key: Section; label: 'sectionsColors' | 'sectionsFonts' | 'sectionsParagraphStyles' | 'sectionsHistory' }[] = [
+  { key: 'colors', label: 'sectionsColors' },
+  { key: 'fonts', label: 'sectionsFonts' },
+  { key: 'paragraphStyles', label: 'sectionsParagraphStyles' },
+  { key: 'history', label: 'sectionsHistory' },
 ]
 
 function Workspace({ repository, permission, token, dark, toggleTheme, language, onLanguageChange, onClose }: { repository: Repository; permission: Permission; token: string; dark: boolean; toggleTheme: () => void; language: Language; onLanguageChange: (language: Language) => void; onClose: () => void }) {
@@ -120,17 +120,17 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
     setSaving(true); setError(''); setErrors([]); setNotice('')
     try {
       const result = await saveVersion(repository.id, token, system, comment.trim())
-      if (result.status === 'unchanged') { setNotice('Keine Änderungen – es wurde kein neuer Stand gespeichert.'); return }
+      if (result.status === 'unchanged') { setNotice(t('unchanged')); return }
       if (result.version) {
         const snap = normalize(result.version.snapshot)
         setSystem(snap); setBaseline(JSON.stringify(snap)); setCurrentVersion(result.version.version); setComment('')
-        setNotice(`Stand ${result.version.version} gespeichert.`)
+        setNotice(t('saved', { version: result.version.version }))
       }
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 422) {
         const details = reason.details as { errors?: ValidationError[] } | undefined
         setErrors(details?.errors ?? [])
-        setError('Das Designsystem ist ungültig und wurde nicht gespeichert.')
+        setError(t('invalidDesign'))
       } else setError(reason instanceof Error ? reason.message : t('saveError'))
     } finally { setSaving(false) }
   }
@@ -141,7 +141,7 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
       const record = await restoreVersion(repository.id, token, version)
       const snap = normalize(record.snapshot)
       setSystem(snap); setBaseline(JSON.stringify(snap)); setCurrentVersion(record.version)
-      setActive('colors'); setNotice(`Stand ${record.version} aus Stand ${version} wiederhergestellt.`)
+      setActive('colors'); setNotice(t('restored', { version: record.version, source: version }))
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('saveError')) }
     finally { setSaving(false) }
   }
@@ -154,7 +154,7 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
       <div className="side-label">{repository.name}</div>
       <nav className="side-nav">
         {SECTIONS.map(section => <button key={section.key} className={`side-link ${active === section.key ? 'selected' : ''}`} onClick={() => { setActive(section.key); setError(''); setErrors([]) }}>
-          <span>{section.label}</span>
+          <span>{t(section.label)}</span>
           {section.key !== 'history' && <span className="nav-count">{system[section.key].length}</span>}
         </button>)}
       </nav>
@@ -164,7 +164,7 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
       <header className="repo-topbar">
         <div className="repo-topbar-title">{repository.name}</div>
         <div className="repo-actions">
-          <span className="version-tag" title="Aktueller Stand">Stand {currentVersion}{dirty ? ' •' : ''}</span>
+          <span className="version-tag" title={t('versionCurrent')}>{t('versionLabel', { version: currentVersion })}{dirty ? ' •' : ''}</span>
           <span className={canWrite ? 'access-pill write' : 'access-pill'}><span />{canWrite ? t('readWrite') : t('readOnly')}</span>
           <LanguageSelect language={language} onChange={onLanguageChange} />
           <ThemeButton dark={dark} toggle={toggleTheme} />
@@ -173,9 +173,9 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
 
       <section className="repo-content">
         {canWrite && <div className="save-bar">
-          <input className="save-comment" placeholder="Kommentar (optional)" value={comment} onChange={e => setComment(e.target.value)} disabled={active === 'history'} />
-          <button className="primary-small" onClick={() => void save()} disabled={!dirty || saving || active === 'history'}><Check size={16} /> {saving ? 'Speichern…' : 'Änderung speichern'}</button>
-          {dirty && <span className="dirty-hint">Ungespeicherte Änderungen</span>}
+          <input className="save-comment" placeholder={t('saveComment')} value={comment} onChange={e => setComment(e.target.value)} disabled={active === 'history'} />
+          <button className="primary-small" onClick={() => void save()} disabled={!dirty || saving || active === 'history'}><Check size={16} /> {saving ? t('saving') : t('save')}</button>
+          {dirty && <span className="dirty-hint">{t('unsaved')}</span>}
         </div>}
 
         {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
@@ -211,7 +211,7 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
   function remove(id: string) { onChange(colors.filter(c => c.id !== id)) }
 
   return <div>
-    <div className="section-heading"><div><h1>Farben</h1><p>{colors.length} Farbe(n) · RGB, CMYK, Pantone und RAL werden manuell gepflegt (keine Umrechnung).</p></div></div>
+    <div className="section-heading"><div><h1>{t('colors')}</h1><p>{t('colorsCount', { count: colors.length })} · {t('colorsDescription')}</p></div></div>
     <div className="object-list">
       {colors.map(color => {
         const rgb = color.rgb.length === 3 ? color.rgb : [0, 0, 0]
@@ -236,9 +236,9 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
           {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
         </div>
       })}
-      {colors.length === 0 && <div className="empty-state"><h3>Keine Farben</h3><p>Lege die erste Farbe an.</p></div>}
+      {colors.length === 0 && <div className="empty-state"><h3>{t('noColors')}</h3><p>{t('addFirstColor')}</p></div>}
     </div>
-    {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> Neue Farbe</button>}
+    {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> {t('addColor')}</button>}
   </div>
 }
 
@@ -273,21 +273,21 @@ function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, on
     <div className="object-list">
       {fonts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
         <div className="field-row">
-          <label className="df">Familie<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
-          <label className="df">Schnitt<input value={font.style} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
-          <label className="df">PostScript-Name<input value={font.postscriptName} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} /></label>
+          <label className="df">{t('family')}<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
+          <label className="df">{t('style')}<input value={font.style} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
+          <label className="df">{t('postscriptName')}<input value={font.postscriptName} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} /></label>
         </div>
         <div className="field-row">
           <span className="font-file">{font.file ? font.file.split('/').pop() : '—'}</span>
-          <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? 'Verwendet' : 'Nicht verwendet'}</span>
+          <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? t('used') : t('unused')}</span>
           <code className="color-id">{font.id}</code>
-          {canWrite && <button className="icon-button danger" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? 'Wird von einem Absatzformat verwendet' : 'Löschen'} onClick={() => remove(font.id)} aria-label="Löschen"><Trash2 size={15} /></button>}
+          {canWrite && <button className="icon-button danger" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}
         </div>
         {errorsById[font.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
       </div>)}
-      {fonts.length === 0 && <div className="empty-state"><h3>Keine Fonts</h3><p>Lade Schriftschnitte hoch (OTF, TTF, WOFF, WOFF2).</p></div>}
+      {fonts.length === 0 && <div className="empty-state"><h3>{t('noFonts')}</h3><p>{t('uploadFontsHint')}</p></div>}
     </div>
-    {canWrite && <label className="add-at-bottom"><Upload size={16} /> {uploading ? 'Lädt hoch…' : 'Font hochladen'}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label>}
+    {canWrite && <label className="add-at-bottom"><Upload size={16} /> {uploading ? t('uploading') : t('upload')}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label>}
   </div>
 }
 
@@ -303,7 +303,7 @@ function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { sys
   function remove(id: string) { onChange(styles.filter(s => s.id !== id)) }
 
   return <div>
-    <div className="section-heading"><div><h1>Absatzformate</h1><p>{styles.length} Absatzformat(e)</p></div></div>
+    <div className="section-heading"><div><h1>{t('sectionsParagraphStyles')}</h1><p>{t('paragraphCount', { count: styles.length })}</p></div></div>
     <div className="object-list">
       {styles.map(style => <div key={style.id} className="object-card" style={cardError(errorsById[style.id])}>
         <div className="field-row">
@@ -323,9 +323,9 @@ function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { sys
         </div>
         {errorsById[style.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
       </div>)}
-      {styles.length === 0 && <div className="empty-state"><h3>Keine Absatzformate</h3><p>Lege das erste Absatzformat an.</p></div>}
+      {styles.length === 0 && <div className="empty-state"><h3>{t('noParagraphStyles')}</h3><p>{t('addFirstParagraphStyle')}</p></div>}
     </div>
-    {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> Neues Absatzformat</button>}
+    {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> {t('addParagraphStyle')}</button>}
   </div>
 }
 

@@ -17,6 +17,18 @@ const en = {
   apiNotConfigured: 'API address is not configured.', networkError: 'Server is unreachable.', requestFailed: 'Request failed.', repositoryNotFound: 'Repository not found.', repositoryArchived: 'This repository is archived and cannot be opened.',
   objectCreated: 'Created {type}.', objectUpdated: 'Updated {type}.', editObject: 'Edit', saveChanges: 'Save changes', hexRgb: 'HEX / RGB', colorReferences: 'Color values', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Open file', fontFamily: 'Family: {family}', fontWeight: 'Weight: {weight}',
   colorValueHint: 'Example: #a85f7d or rgb(168 95 125)',
+  sectionsColors: 'Colors', sectionsFonts: 'Fonts', sectionsParagraphStyles: 'Paragraph styles', sectionsHistory: 'Version history',
+  versionCurrent: 'Current version', versionLabel: 'Version {version}', saveComment: 'Comment (optional)', save: 'Save changes', unsaved: 'Unsaved changes',
+  unchanged: 'No changes — nothing was saved.', saved: 'Version {version} saved.', restored: 'Version {version} restored from version {source}.',
+  invalidDesign: 'The design system is invalid and was not saved.', colorsCount: '{count} color(s)', colorsDescription: 'Color values are maintained manually (no conversion).',
+  addColor: 'Add color', colorName: 'Name', delete: 'Delete', noColors: 'No colors', addFirstColor: 'Add the first color.',
+  fontsCount: '{count} font face(s)', family: 'Family', style: 'Style', postscriptName: 'PostScript name', used: 'Used', unused: 'Not used',
+  usedByStyle: 'Used by a paragraph style', noFonts: 'No fonts', uploadFontsHint: 'Upload font faces (OTF, TTF, WOFF, WOFF2).', upload: 'Upload font', uploading: 'Uploading…', uploadFailed: 'Font upload failed.',
+  paragraphCount: '{count} paragraph style(s)', sizePt: 'Size (pt)', leading: 'Leading', color: 'Color', choose: '— choose —', basedOn: 'Based on', nextStyle: 'Next style', none: '— none —',
+  noParagraphStyles: 'No paragraph styles', addFirstParagraphStyle: 'Add the first paragraph style.', addParagraphStyle: 'Add paragraph style',
+  compare: 'Compare:', versionA: 'Version A', versionB: 'Version B', compareAction: 'Compare', view: 'View', restore: 'Restore', noVersions: 'No versions yet',
+  colorsLabel: 'Colors', paragraphStylesLabel: 'Paragraph styles', comparison: 'Comparison',
+  commentSaved: 'Comment (optional)',
 } as const
 
 export type MessageKey = keyof typeof en
@@ -41,6 +53,18 @@ const de: Record<MessageKey, string> = {
   apiNotConfigured: 'API-Adresse ist nicht konfiguriert.', networkError: 'Server ist nicht erreichbar.', requestFailed: 'Anfrage fehlgeschlagen.', repositoryNotFound: 'Repository nicht gefunden.', repositoryArchived: 'Dieses Repository ist archiviert und kann nicht geöffnet werden.',
   objectCreated: '{type} erstellt.', objectUpdated: '{type} aktualisiert.', editObject: 'Bearbeiten', saveChanges: 'Änderungen speichern', hexRgb: 'HEX / RGB', colorReferences: 'Farbwerte', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Datei öffnen', fontFamily: 'Familie: {family}', fontWeight: 'Schnitt: {weight}',
   colorValueHint: 'Beispiel: #a85f7d oder rgb(168 95 125)',
+  sectionsColors: 'Farben', sectionsFonts: 'Fonts', sectionsParagraphStyles: 'Absatzformate', sectionsHistory: 'Versionshistorie',
+  versionCurrent: 'Aktueller Stand', versionLabel: 'Stand {version}', saveComment: 'Kommentar (optional)', save: 'Änderung speichern', unsaved: 'Ungespeicherte Änderungen',
+  unchanged: 'Keine Änderungen – es wurde nichts gespeichert.', saved: 'Stand {version} gespeichert.', restored: 'Stand {version} aus Stand {source} wiederhergestellt.',
+  invalidDesign: 'Das Designsystem ist ungültig und wurde nicht gespeichert.', colorsCount: '{count} Farbe(n)', colorsDescription: 'Farbwerte werden manuell gepflegt (keine Umrechnung).',
+  addColor: 'Neue Farbe', colorName: 'Name', delete: 'Löschen', noColors: 'Keine Farben', addFirstColor: 'Lege die erste Farbe an.',
+  fontsCount: '{count} Schriftschnitt(e)', family: 'Familie', style: 'Schnitt', postscriptName: 'PostScript-Name', used: 'Verwendet', unused: 'Nicht verwendet',
+  usedByStyle: 'Wird von einem Absatzformat verwendet', noFonts: 'Keine Fonts', uploadFontsHint: 'Lade Schriftschnitte hoch (OTF, TTF, WOFF, WOFF2).', upload: 'Font hochladen', uploading: 'Lädt hoch…', uploadFailed: 'Font-Upload fehlgeschlagen.',
+  paragraphCount: '{count} Absatzformat(e)', sizePt: 'Größe (pt)', leading: 'Zeilenabstand', color: 'Farbe', choose: '— wählen —', basedOn: 'Basiert auf', nextStyle: 'Nächstes Format', none: '— keins —',
+  noParagraphStyles: 'Keine Absatzformate', addFirstParagraphStyle: 'Lege das erste Absatzformat an.', addParagraphStyle: 'Neues Absatzformat',
+  compare: 'Vergleichen:', versionA: 'Stand A', versionB: 'Stand B', compareAction: 'Vergleichen', view: 'Ansehen', restore: 'Wiederherstellen', noVersions: 'Noch keine Stände',
+  colorsLabel: 'Farben', paragraphStylesLabel: 'Absatzformate', comparison: 'Vergleich',
+  commentSaved: 'Kommentar (optional)',
 }
 
 let currentLanguage: Language = 'en'
