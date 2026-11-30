@@ -52,6 +52,21 @@ final class Installer {
             UNIQUE KEY repository_branch (repository_id,name),
             KEY repository_id (repository_id)
         ) {$charset};");
+        // Linear, immutable version snapshots (spec §2/§11). No author column —
+        // DesignVault has no accounts. The version number is unique per repository.
+        $versions = $wpdb->prefix . 'dv_versions';
+        dbDelta("CREATE TABLE {$versions} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            repository_id char(36) NOT NULL,
+            version int(10) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            change_description longtext NOT NULL,
+            comment text NULL,
+            snapshot longtext NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY repository_version (repository_id,version),
+            KEY repository_id (repository_id)
+        ) {$charset};");
         update_option('designvault_db_version', DESIGNVAULT_DB_VERSION, false);
     }
 }

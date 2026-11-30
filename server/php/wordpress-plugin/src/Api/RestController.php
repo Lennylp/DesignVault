@@ -2,7 +2,9 @@
 namespace DesignVault\Api;
 
 use DesignVault\Domain\RepositoryService;
+use DesignVault\Domain\VersionService;
 use DesignVault\Infrastructure\RepositoryStore;
+use DesignVault\Infrastructure\VersionStore;
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -51,6 +53,23 @@ final class RestController {
         register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/history', array(
             'methods' => 'GET', 'callback' => array(__CLASS__, 'get_history'),
             'permission_callback' => array(__CLASS__, 'read_permission'),
+        ));
+        // Linear version snapshots (spec §9).
+        register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/latest', array(
+            'methods' => 'GET', 'callback' => array(__CLASS__, 'get_latest'), 'permission_callback' => array(__CLASS__, 'read_permission'),
+        ));
+        register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/versions', array(
+            array('methods' => 'GET', 'callback' => array(__CLASS__, 'get_versions'), 'permission_callback' => array(__CLASS__, 'read_permission')),
+            array('methods' => 'POST', 'callback' => array(__CLASS__, 'save_version'), 'permission_callback' => array(__CLASS__, 'write_permission')),
+        ));
+        register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/versions/compare', array(
+            'methods' => 'GET', 'callback' => array(__CLASS__, 'compare_versions'), 'permission_callback' => array(__CLASS__, 'read_permission'),
+        ));
+        register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/versions/(?P<version>[0-9]+)', array(
+            'methods' => 'GET', 'callback' => array(__CLASS__, 'get_version'), 'permission_callback' => array(__CLASS__, 'read_permission'),
+        ));
+        register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/versions/(?P<version>[0-9]+)/restore', array(
+            'methods' => 'POST', 'callback' => array(__CLASS__, 'restore_version'), 'permission_callback' => array(__CLASS__, 'write_permission'),
         ));
         register_rest_route('designvault/v1', '/repositories/(?P<id>[a-f0-9-]{32}|[a-f0-9-]{36})/tokens', array(
             'methods' => 'POST', 'callback' => array(__CLASS__, 'create_token'),
@@ -429,6 +448,71 @@ final class RestController {
     }
     public static function get_history($request) { return self::success(array('history' => array())); }
 
+    // --- Linear versioning (spec §2, §9) ---------------------------------
+
+    private static function version_service() { return new VersionService(new VersionStore()); }
+
+    /** Ensure an initial version exists, migrating the legacy main branch once. */
+    private static function ensure_versions($repository_id) {
+        $service = self::version_service();
+        $branch = self::service()->branch($repository_id, 'main');
+        $service->ensureInitial($repository_id, $branch ? $branch['objects'] : array());
+        return $service;
+    }
+
+    public static function get_latest($request) {
+        $repo = self::service()->get($request['id']);
+        $service = self::ensure_versions($repo['id']);
+        return self::success(array('version' => $service->latest($repo['id'])));
+    }
+
+    public static function get_versions($request) {
+        $repo = self::service()->get($request['id']);
+        $service = self::ensure_versions($repo['id']);
+        return self::success(array('versions' => $service->history($repo['id'])));
+    }
+
+    public static function get_version($request) {
+        $repo = self::service()->get($request['id']);
+        $service = self::ensure_versions($repo['id']);
+        $version = $service->get($repo['id'], (int) $request['version']);
+        if (!$version) { return self::error('not_found', 'Version not found.', 404); }
+        return self::success(array('version' => $version));
+    }
+
+    public static function save_version($request) {
+        $repo = self::service()->get($request['id']);
+        self::ensure_versions($repo['id']);
+        $payload = $request->get_json_params();
+        $system = isset($payload['system']) && is_array($payload['system']) ? $payload['system'] : null;
+        if ($system === null) { return self::error('validation_error', 'A design system object is required.', 400); }
+        $comment = isset($payload['comment']) ? sanitize_textarea_field((string) $payload['comment']) : null;
+        $result = self::version_service()->save($repo['id'], $system, $comment);
+        if ($result['status'] === 'invalid') { return self::error('validation_error', 'Das Designsystem ist ungültig und wurde nicht gespeichert.', 422, array('errors' => $result['errors'])); }
+        if ($result['status'] === 'unchanged') { return self::success(array('status' => 'unchanged', 'message' => 'Keine Änderungen – es wurde kein neuer Stand gespeichert.')); }
+        if ($result['status'] !== 'saved') { return self::error('storage_error', 'Der Stand konnte nicht gespeichert werden.', 500); }
+        return self::success(array('status' => 'saved', 'version' => $result['version']), 201);
+    }
+
+    public static function restore_version($request) {
+        $repo = self::service()->get($request['id']);
+        self::ensure_versions($repo['id']);
+        $result = self::version_service()->restore($repo['id'], (int) $request['version']);
+        if ($result['status'] === 'not_found') { return self::error('not_found', 'Version not found.', 404); }
+        if ($result['status'] !== 'saved') { return self::error('storage_error', 'Der Stand konnte nicht wiederhergestellt werden.', 500); }
+        return self::success(array('status' => 'saved', 'version' => $result['version']), 201);
+    }
+
+    public static function compare_versions($request) {
+        $repo = self::service()->get($request['id']);
+        $service = self::ensure_versions($repo['id']);
+        $a = (int) $request->get_param('a');
+        $b = (int) $request->get_param('b');
+        $diff = $service->compare($repo['id'], $a, $b);
+        if ($diff === null) { return self::error('not_found', 'One of the versions was not found.', 404); }
+        return self::success(array('from' => $a, 'to' => $b, 'diff' => $diff));
+    }
+
     public static function create_token($request) {
         $repository = self::service()->get($request['id']);
         if (!$repository) { return self::error('not_found', 'Repository not found.', 404); }
@@ -465,8 +549,8 @@ final class RestController {
         return $response;
     }
 
-    private static function error($code, $message, $status) {
-        $response = new \WP_REST_Response(array('error' => array('code' => $code, 'message' => $message, 'details' => new \stdClass())), $status);
+    private static function error($code, $message, $status, $details = null) {
+        $response = new \WP_REST_Response(array('error' => array('code' => $code, 'message' => $message, 'details' => $details !== null ? $details : new \stdClass())), $status);
         self::set_private_headers($response);
         return $response;
     }

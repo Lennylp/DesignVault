@@ -11,13 +11,18 @@
 
 if (!defined('ABSPATH')) { exit; }
 
-define('DESIGNVAULT_VERSION', '0.2.1');
-define('DESIGNVAULT_DB_VERSION', '3');
+define('DESIGNVAULT_VERSION', '0.3.0');
+define('DESIGNVAULT_DB_VERSION', '4');
 define('DESIGNVAULT_PLUGIN_FILE', __FILE__);
 
 require_once __DIR__ . '/src/Infrastructure/Installer.php';
 require_once __DIR__ . '/src/Infrastructure/RepositoryStore.php';
+require_once __DIR__ . '/src/Infrastructure/VersionStore.php';
+require_once __DIR__ . '/src/Versioning/Ids.php';
+require_once __DIR__ . '/src/Versioning/SnapshotDiff.php';
+require_once __DIR__ . '/src/Versioning/Validator.php';
 require_once __DIR__ . '/src/Domain/RepositoryService.php';
+require_once __DIR__ . '/src/Domain/VersionService.php';
 require_once __DIR__ . '/src/Api/RestController.php';
 require_once __DIR__ . '/src/Admin/AdminPage.php';
 

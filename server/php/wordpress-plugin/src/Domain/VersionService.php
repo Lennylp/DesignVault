@@ -27,7 +27,7 @@ final class VersionService {
      *   ['status' => 'invalid', 'errors' => [...]]
      *   ['status' => 'error']
      */
-    public function save($repository_id, $system, $author, $comment) {
+    public function save($repository_id, $system, $comment) {
         $system = self::normalize($system);
         $errors = Validator::validate($system);
         if ($errors) { return array('status' => 'invalid', 'errors' => $errors); }
@@ -40,13 +40,13 @@ final class VersionService {
         $description = $latest ? SnapshotDiff::describe($previous, $system) : 'Initialer Stand';
         if ($description === '') { $description = 'Aktualisiert'; }
 
-        $row = $this->versions->create($repository_id, $system, $author, $description, $comment);
+        $row = $this->versions->create($repository_id, $system, $description, $comment);
         return $row ? array('status' => 'saved', 'version' => $row) : array('status' => 'error');
     }
 
     public function latest($repository_id) {
         $latest = $this->versions->latest($repository_id);
-        return $latest ?: array('version' => 0, 'snapshot' => self::emptySystem(), 'changeDescription' => '', 'comment' => null, 'author' => '', 'createdAt' => null);
+        return $latest ?: array('version' => 0, 'snapshot' => self::emptySystem(), 'changeDescription' => '', 'comment' => null, 'createdAt' => null);
     }
 
     public function get($repository_id, $version) { return $this->versions->get($repository_id, $version); }
@@ -56,13 +56,13 @@ final class VersionService {
      * Restore a historical version by saving its full content as a NEW version
      * (spec §2.5). Older versions are never modified.
      */
-    public function restore($repository_id, $version, $author) {
+    public function restore($repository_id, $version) {
         $target = $this->versions->get($repository_id, $version);
         if (!$target) { return array('status' => 'not_found'); }
         $latest = $this->versions->latest($repository_id);
         $latest_number = $latest ? $latest['version'] : 0;
         $description = 'Stand ' . $latest_number . ' – wiederhergestellt aus Stand ' . (int) $version;
-        $row = $this->versions->create($repository_id, $target['snapshot'], $author, $description, null);
+        $row = $this->versions->create($repository_id, $target['snapshot'], $description, null);
         return $row ? array('status' => 'saved', 'version' => $row) : array('status' => 'error');
     }
 
@@ -78,10 +78,10 @@ final class VersionService {
      * Ensure a repository has an initial version, migrating legacy branch objects
      * into the three-type model if present (spec §13). Idempotent.
      */
-    public function ensureInitial($repository_id, $legacy_objects, $author) {
+    public function ensureInitial($repository_id, $legacy_objects) {
         if ($this->versions->count($repository_id) > 0) { return; }
         $system = self::fromLegacy(is_array($legacy_objects) ? $legacy_objects : array());
-        $this->versions->create($repository_id, $system, $author, 'Initialer Stand', null);
+        $this->versions->create($repository_id, $system, 'Initialer Stand', null);
     }
 
     public static function emptySystem() {
