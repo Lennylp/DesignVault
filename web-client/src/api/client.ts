@@ -1,4 +1,4 @@
-import type { AttributeSchema, DesignObject, DesignSystem, Permission, Repository, VersionMeta, VersionRecord } from '../types'
+import type { DesignSystem, Permission, Repository, VersionMeta, VersionRecord } from '../types'
 import { t } from '../i18n/messages'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -39,63 +39,6 @@ export async function openSession(token: string): Promise<{ repository: Reposito
   return request<{ repository: Repository; permission: Permission }>(`/session?request=${crypto.randomUUID()}`, token)
 }
 
-export async function getRepositoryObjects(id: string, token: string): Promise<DesignObject[]> {
-  return (await getBranchObjects(id, token, 'main')).objects
-}
-
-export interface Branch { name: string; version: string; updatedAt?: string }
-export interface BranchObjects { objects: DesignObject[]; branch: string; version: string }
-
-export async function getBranchObjects(id: string, token: string, branch: string): Promise<BranchObjects> {
-  return request<BranchObjects>(`/repositories/${encodeURIComponent(id)}/objects?branch=${encodeURIComponent(branch)}`, token)
-}
-
-export async function getAttributeSchema(id: string, token: string): Promise<AttributeSchema> {
-  return (await request<{ schema: AttributeSchema }>(`/repositories/${encodeURIComponent(id)}/schema`, token)).schema
-}
-
-export async function getBranches(id: string, token: string): Promise<Branch[]> {
-  return (await request<{ branches: Branch[] }>(`/repositories/${encodeURIComponent(id)}/branches`, token)).branches
-}
-
-export async function createBranch(id: string, token: string, name: string, from: string): Promise<Branch> {
-  return (await request<{ branch: Branch }>(`/repositories/${encodeURIComponent(id)}/branches`, token, { method: 'POST', body: JSON.stringify({ name, from }) })).branch
-}
-
-export async function saveObjects(id: string, token: string, branch: string, objects: DesignObject[]): Promise<BranchObjects> {
-  return request<BranchObjects>(`/repositories/${encodeURIComponent(id)}/objects?branch=${encodeURIComponent(branch)}`, token, { method: 'POST', body: JSON.stringify({ objects }) })
-}
-
-export async function uploadImport(id: string, token: string, branch: string, format: 'font' | 'idml', file: File): Promise<BranchObjects & { imported: number }> {
-  const form = new FormData()
-  form.append('format', format)
-  form.append('branch', branch)
-  form.append('file', file)
-  return request<BranchObjects & { imported: number }>(`/repositories/${encodeURIComponent(id)}/imports`, token, { method: 'POST', body: form })
-}
-
-export async function exportBranch(id: string, token: string, branch: string, format: 'json' | 'css'): Promise<{ blob: Blob; version: string }> {
-  if (!baseUrl) throw new ApiError(t('apiNotConfigured'), 'configuration_error')
-  let response: Response
-  try {
-    response = await fetch(`${baseUrl}/repositories/${encodeURIComponent(id)}/export?branch=${encodeURIComponent(branch)}&format=${format}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, cache: 'no-store' })
-  } catch {
-    throw new ApiError(t('networkError'), 'network_error')
-  }
-  if (!response.ok) {
-    const responseText = await response.text()
-    let body: any = null
-    try { body = responseText ? JSON.parse(responseText) : null } catch { body = null }
-    const error = body?.error || body
-    throw new ApiError(error?.message || `${t('requestFailed')} (HTTP ${response.status}).`, error?.code || 'export_failed', response.status)
-  }
-  const envelope = await response.json()
-  const result = envelope?.data
-  if (!result || result.format !== format) throw new ApiError(t('requestFailed'), 'invalid_export')
-  const content = format === 'json' ? JSON.stringify(result.content, null, 2) : result.content
-  return { blob: new Blob([content], { type: format === 'json' ? 'application/json' : 'text/css' }), version: result.version }
-}
-
 /* --- Linear versioning API (spec §9) --- */
 
 export async function getLatest(id: string, token: string): Promise<VersionRecord> {
@@ -124,17 +67,15 @@ export async function compareVersions(id: string, token: string, a: number, b: n
   return request(`/repositories/${encodeURIComponent(id)}/versions/compare?a=${a}&b=${b}`, token)
 }
 
-/**
- * Upload a single font file. Reuses the existing font import (which stores the
- * file in the WordPress media library and detects basic metadata) and maps the
- * result onto the linear-model font shape. Family/style/PostScript name remain
- * editable afterwards.
- */
-export async function uploadFontFile(id: string, token: string, file: File): Promise<{ family: string; style: string; postscriptName: string; file: string }> {
-  const result = await uploadImport(id, token, 'main', 'font', file)
-  const assets = result.objects.filter(o => ['fontasset', 'font_asset', 'asset'].includes(String(o.type).toLowerCase()))
-  const uploaded = assets.sort((a, b) => String(b.uploadedAt ?? '').localeCompare(String(a.uploadedAt ?? '')))[0]
-  const family = String((uploaded?.familyName ?? uploaded?.family ?? file.name.replace(/\.[^.]+$/, '')) || 'Font')
-  const style = String(uploaded?.style === 'italic' ? 'Italic' : (uploaded?.style ?? 'Regular')) || 'Regular'
-  return { family, style, postscriptName: '', file: String(uploaded?.fileUrl ?? uploaded?.file ?? '') }
+/* --- Fonts --- */
+
+export interface UploadedFont { family: string; style: string; postscriptName: string; file: string }
+
+/** Upload a single font cut. The server stores the file and returns basic
+ *  metadata (family/style from the filename); the fields remain editable. */
+export async function uploadFontFile(id: string, token: string, file: File): Promise<UploadedFont> {
+  const form = new FormData()
+  form.append('file', file)
+  const result = await request<{ font: UploadedFont }>(`/repositories/${encodeURIComponent(id)}/fonts`, token, { method: 'POST', body: form })
+  return { family: result.font.family, style: result.font.style, postscriptName: result.font.postscriptName, file: result.font.file }
 }
