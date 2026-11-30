@@ -22,8 +22,5 @@ final class RepositoryService {
     public function revoke_token($id, $token_id) { return $this->store->revoke_token($id, $token_id); }
     public function tokens($id) { return $this->store->get_tokens($id); }
     public function authenticate($token, $id) { return $this->store->authenticate($token, $id); }
-    public function branches($id) { return $this->store->get_branches($id); }
-    public function branch($id, $name) { return $this->store->get_branch($id, $name); }
-    public function create_branch($id, $name, $from) { return $this->store->create_branch($id, $name, $from); }
-    public function save_objects($id, $branch, $objects) { return $this->store->save_objects($id, $branch, $objects); }
+    public function legacy_objects($id) { return $this->store->legacy_objects($id); }
 }

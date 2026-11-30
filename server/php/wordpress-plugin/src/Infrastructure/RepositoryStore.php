@@ -3,11 +3,17 @@ namespace DesignVault\Infrastructure;
 
 if (!defined('ABSPATH')) { exit; }
 
+/**
+ * Persistence for repositories and their access tokens. The design-system data
+ * itself lives in immutable version snapshots (see VersionStore); there are no
+ * branches. The legacy dv_branches table is read once for migration only.
+ */
 final class RepositoryStore {
     private $db;
     private $repositories;
     private $tokens;
     private $branches;
+    private $versions;
 
     public function __construct() {
         global $wpdb;
@@ -15,6 +21,7 @@ final class RepositoryStore {
         $this->repositories = $wpdb->prefix . 'dv_repositories';
         $this->tokens = $wpdb->prefix . 'dv_tokens';
         $this->branches = $wpdb->prefix . 'dv_branches';
+        $this->versions = $wpdb->prefix . 'dv_versions';
     }
 
     public function create_repository($name, $description, $owner_id) {
@@ -24,62 +31,23 @@ final class RepositoryStore {
             'id' => $id, 'slug' => $slug, 'name' => $name, 'description' => $description,
             'owner_id' => $owner_id, 'created_at' => current_time('mysql', true),
         ), array('%s', '%s', '%s', '%s', '%d', '%s'));
-        if (!$ok) { return false; }
-        if (!$this->insert_branch($id, 'main', '0.1', array())) {
-            $this->db->delete($this->repositories, array('id' => $id), array('%s'));
-            return false;
-        }
-        return $this->get_repository($id);
+        // The initial version is created lazily on first API access.
+        return $ok ? $this->get_repository($id) : false;
     }
 
-    private function insert_branch($repository_id, $name, $version, $objects) {
-        return $this->db->insert($this->branches, array(
-            'repository_id' => $repository_id, 'name' => $name, 'version' => $version,
-            'objects' => wp_json_encode(array_values($objects)), 'updated_at' => current_time('mysql', true),
-        ), array('%s', '%s', '%s', '%s', '%s'));
-    }
-
-    private function ensure_main_branch($repository_id) {
-        $this->db->query($this->db->prepare(
-            "INSERT IGNORE INTO {$this->branches} (repository_id, name, version, objects, updated_at) VALUES (%s, %s, %s, %s, %s)",
-            $repository_id, 'main', '0.1', wp_json_encode(array()), current_time('mysql', true)
-        ));
-    }
-
-    public function get_branches($repository_id) {
-        $this->ensure_main_branch($repository_id);
-        return $this->db->get_results($this->db->prepare("SELECT name, version, updated_at AS updatedAt FROM {$this->branches} WHERE repository_id = %s ORDER BY name", $repository_id), ARRAY_A) ?: array();
-    }
-
-    public function get_branch($repository_id, $name) {
-        $this->ensure_main_branch($repository_id);
-        $row = $this->db->get_row($this->db->prepare("SELECT name, version, objects FROM {$this->branches} WHERE repository_id = %s AND name = %s LIMIT 1", $repository_id, $name), ARRAY_A);
-        if (!$row) { return false; }
-        $row['objects'] = json_decode($row['objects'], true);
-        if (!is_array($row['objects'])) { $row['objects'] = array(); }
-        return $row;
-    }
-
-    public function create_branch($repository_id, $name, $from) {
-        if ($this->get_branch($repository_id, $name)) { return false; }
-        $source = $this->get_branch($repository_id, $from);
-        if (!$source) { return false; }
-        $ok = $this->insert_branch($repository_id, $name, $source['version'], $source['objects']);
-        return $ok ? array('name' => $name, 'version' => $source['version']) : false;
-    }
-
-    public function save_objects($repository_id, $branch_name, $objects) {
-        $branch = $this->get_branch($repository_id, $branch_name);
-        if (!$branch) { return false; }
-        $parts = explode('.', $branch['version']);
-        $last = array_pop($parts);
-        $parts[] = (string) (((int) $last) + 1);
-        $version = implode('.', $parts);
-        $updated = $this->db->update($this->branches, array(
-            'objects' => wp_json_encode(array_values($objects)), 'version' => $version,
-            'updated_at' => current_time('mysql', true),
-        ), array('repository_id' => $repository_id, 'name' => $branch_name), array('%s', '%s', '%s'), array('%s', '%s'));
-        return $updated === false ? false : $this->get_branch($repository_id, $branch_name);
+    /**
+     * Legacy design objects from the pre-linear branch model ('main' branch),
+     * used once to seed the initial version. Returns an empty array for new
+     * repositories or when no legacy row exists.
+     */
+    public function legacy_objects($repository_id) {
+        $table = $this->branches;
+        $exists = $this->db->get_var($this->db->prepare('SHOW TABLES LIKE %s', $table));
+        if (!$exists) { return array(); }
+        $row = $this->db->get_row($this->db->prepare("SELECT objects FROM {$table} WHERE repository_id = %s AND name = 'main' LIMIT 1", $repository_id), ARRAY_A);
+        if (!$row) { return array(); }
+        $objects = json_decode($row['objects'], true);
+        return is_array($objects) ? $objects : array();
     }
 
     public function get_repository($id) {
@@ -107,29 +75,17 @@ final class RepositoryStore {
     }
 
     public function delete_repository($id) {
-        $repository = $this->get_repository($id);
-        if (!$repository) { return false; }
-        $branch_rows = $this->db->get_results($this->db->prepare("SELECT objects FROM {$this->branches} WHERE repository_id = %s", $id), ARRAY_A) ?: array();
-        $attachment_ids = array();
-        foreach ($branch_rows as $branch_row) {
-            $objects = json_decode($branch_row['objects'], true);
-            foreach (is_array($objects) ? $objects : array() as $object) {
-                if (!empty($object['fileUrl']) && function_exists('attachment_url_to_postid')) {
-                    $attachment_id = attachment_url_to_postid($object['fileUrl']);
-                    if ($attachment_id && get_post_meta($attachment_id, '_designvault_repository_id', true) === $id) { $attachment_ids[] = (int) $attachment_id; }
-                }
-            }
-        }
+        if (!$this->get_repository($id)) { return false; }
         $this->db->query('START TRANSACTION');
+        $this->db->delete($this->versions, array('repository_id' => $id), array('%s'));
+        $this->db->delete($this->branches, array('repository_id' => $id), array('%s'));
         $tokens_deleted = $this->db->delete($this->tokens, array('repository_id' => $id), array('%s'));
-        $branches_deleted = $this->db->delete($this->branches, array('repository_id' => $id), array('%s'));
         $repository_deleted = $this->db->delete($this->repositories, array('id' => $id), array('%s'));
-        if ($tokens_deleted === false || $branches_deleted === false || $repository_deleted !== 1) {
+        if ($tokens_deleted === false || $repository_deleted !== 1) {
             $this->db->query('ROLLBACK');
             return false;
         }
         $this->db->query('COMMIT');
-        foreach (array_unique($attachment_ids) as $attachment_id) { wp_delete_attachment($attachment_id, true); }
         return true;
     }
 
