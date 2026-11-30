@@ -54,3 +54,38 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .object-hero-color .attribute-value{color:inherit}
 @media(max-width:760px){.object-card.attribute-card{gap:15px;padding:14px}.object-hero{min-height:150px;padding:20px 16px;gap:10px}.hero-attribute .attribute-value{font-size:clamp(23px,6vw,36px)}.hero-attribute-value .attribute-value{font-size:clamp(16px,4.2vw,25px)}.attribute-grid{grid-template-columns:minmax(0,1fr);gap:14px;padding:0}.attribute-layout-full-width,.attribute-layout-multiline{grid-column:auto}.attribute-layout-primary .cmyk-inline{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:420px){.object-hero{min-height:122px;padding:16px 10px;gap:6px}.hero-attribute .attribute-value{font-size:21px;letter-spacing:-.5px}.hero-attribute-value .attribute-value{font-size:14px}.attribute-field .inline-editor{flex-wrap:wrap}.cmyk-inline{gap:5px}.cmyk-inline input{height:39px;padding:0 5px}}
+
+/* --- Linear-versioning workspace (Phase 3) --- */
+.save-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 12px 0; margin-bottom: 8px; border-bottom: 1px solid rgba(128,128,128,.25); background: inherit; }
+.save-comment { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.dirty-hint { font-size: 12px; color: #b26a00; font-weight: 600; }
+.color-swatch { width: 44px; height: 44px; border-radius: 6px; border: 1px solid rgba(128,128,128,.4); flex: none; }
+.color-swatch.tiny { width: 16px; height: 16px; display: inline-block; vertical-align: middle; border-radius: 3px; }
+.field-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
+.df { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: inherit; opacity: .9; flex: 1; min-width: 130px; }
+.df.mini { flex: 0 0 90px; min-width: 70px; }
+.df input, .df select { padding: 7px 9px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-transform: none; letter-spacing: 0; }
+.cmyk-row { align-items: flex-end; }
+.color-id { font-family: ui-monospace, monospace; font-size: 11px; opacity: .55; margin-left: auto; align-self: center; }
+.field-error { color: #c0392b; font-size: 12px; margin-top: 4px; }
+.usage-pill { font-size: 11px; border: 1px solid rgba(128,128,128,.4); border-radius: 20px; padding: 2px 9px; opacity: .7; }
+.usage-pill.used { border-color: #3a8f52; color: #3a8f52; opacity: 1; }
+.font-file { font-family: ui-monospace, monospace; font-size: 12px; opacity: .7; }
+.icon-button.danger:hover:not(:disabled) { color: #c0392b; }
+.icon-button:disabled { opacity: .35; cursor: not-allowed; }
+.compare-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.compare-bar select { padding: 6px 9px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.diff-box { border: 1px solid rgba(128,128,128,.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+.diff-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.diff-cat h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
+.diff-line { font-family: ui-monospace, monospace; font-size: 13px; padding: 1px 0; }
+.diff-line.add { color: #2f8a46; } .diff-line.del { color: #c0392b; } .diff-line.chg { color: #b26a00; }
+.version-row { display: flex; flex-direction: column; gap: 6px; }
+.version-main { display: flex; align-items: flex-start; gap: 10px; }
+.version-desc { display: flex; flex-direction: column; }
+.desc-line { font-size: 13px; }
+.version-meta { font-size: 12px; opacity: .6; }
+.version-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.snapshot-view { max-height: 60vh; overflow-y: auto; }
+.snapshot-view h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; margin: 14px 0 6px; }
+.snap-line { font-size: 13px; padding: 2px 0; }
