@@ -8,8 +8,8 @@ final class SnapshotDiffTest extends TestCase {
     private function system($colors = array(), $fonts = array(), $styles = array()) {
         return array('colors' => $colors, 'fonts' => $fonts, 'paragraphStyles' => $styles);
     }
-    private function color($id, $name, $value) {
-        return array('id' => $id, 'name' => $name, 'model' => 'Process', 'space' => 'CMYK', 'value' => $value);
+    private function color($id, $name, $cmyk) {
+        return array('id' => $id, 'name' => $name, 'rgb' => array(), 'cmyk' => $cmyk, 'pantone' => '', 'ral' => '');
     }
 
     public function testEqualIgnoresOrderAndKeyOrder(): void {
@@ -27,7 +27,7 @@ final class SnapshotDiffTest extends TestCase {
     public function testDescribeColorValueChange(): void {
         $old = $this->system(array($this->color('color-blau', 'MeinKundenBlau', array(100, 80, 0, 10))));
         $new = $this->system(array($this->color('color-blau', 'MeinKundenBlau', array(100, 70, 0, 5))));
-        self::assertSame('MeinKundenBlau: 100 80 0 10 → 100 70 0 5', SnapshotDiff::describe($old, $new));
+        self::assertSame('MeinKundenBlau CMYK: 100 80 0 10 → 100 70 0 5', SnapshotDiff::describe($old, $new));
     }
 
     public function testDescribeAddedFontAndDeletedColor(): void {

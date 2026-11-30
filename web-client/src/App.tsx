@@ -376,7 +376,7 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
       <section className="action-dialog" role="dialog" aria-modal="true">
         <div className="dialog-heading"><h2>Stand {viewing.version}</h2><button className="icon-button" onClick={() => setViewing(null)} aria-label={t('close')}><X size={17} /></button></div>
         <div className="snapshot-view">
-          <h3>Farben ({viewing.snapshot.colors.length})</h3>{viewing.snapshot.colors.map(c => <div key={c.id} className="snap-line"><span className="color-swatch tiny" style={{ background: cmykToCss(c.value) }} /> {c.name} — {Array.isArray(c.value) ? c.value.join(' ') : String(c.value)}</div>)}
+          <h3>Farben ({viewing.snapshot.colors.length})</h3>{viewing.snapshot.colors.map(c => <div key={c.id} className="snap-line"><span className="color-swatch tiny" style={{ background: swatchColor(c) }} /> {c.name} — {colorSummary(c)}</div>)}
           <h3>Fonts ({viewing.snapshot.fonts.length})</h3>{viewing.snapshot.fonts.map(f => <div key={f.id} className="snap-line">{f.family} {f.style}</div>)}
           <h3>Absatzformate ({viewing.snapshot.paragraphStyles.length})</h3>{viewing.snapshot.paragraphStyles.map(s => <div key={s.id} className="snap-line">{s.name} — {s.pointSize}/{s.leading} pt</div>)}
         </div>
@@ -404,11 +404,25 @@ function DiffView({ diff, onClose }: { diff: Record<string, { added: unknown[]; 
 
 /* ------------------------------------------------------------- helpers */
 
-function clamp(n: number): number { return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0 }
+function clamp(n: number, max = 100): number { return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : 0 }
 function cardError(messages?: string[]) { return messages && messages.length ? { borderColor: 'var(--danger, #c01c28)' } : undefined }
 function cmykToCss(value: number[]): string {
   if (!Array.isArray(value) || value.length < 4) return '#ddd'
   const [c, m, y, k] = value.map(v => (Number(v) || 0) / 100)
   const r = Math.round(255 * (1 - c) * (1 - k)), g = Math.round(255 * (1 - m) * (1 - k)), b = Math.round(255 * (1 - y) * (1 - k))
   return `rgb(${r}, ${g}, ${b})`
+}
+/** Display-only preview colour (never stored): prefer RGB, then CMYK. */
+function swatchColor(color: Color): string {
+  if (color.rgb.length === 3) return `rgb(${color.rgb.map(v => clamp(Number(v), 255)).join(', ')})`
+  if (color.cmyk.length === 4) return cmykToCss(color.cmyk)
+  return '#ddd'
+}
+function colorSummary(color: Color): string {
+  const parts: string[] = []
+  if (color.rgb.length === 3) parts.push(`RGB ${color.rgb.join(' ')}`)
+  if (color.cmyk.length === 4) parts.push(`CMYK ${color.cmyk.join(' ')}`)
+  if (color.pantone) parts.push(`Pantone ${color.pantone}`)
+  if (color.ral) parts.push(color.ral)
+  return parts.join(' · ') || '—'
 }
