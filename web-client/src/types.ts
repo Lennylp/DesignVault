@@ -10,42 +10,20 @@ export interface Repository {
 
 export type Permission = 'read' | 'write'
 
-export interface AttributeDefinition {
-  key: string
-  label: string
-  type: 'text' | 'textarea' | 'hex' | 'number' | 'cmyk' | 'boolean' | 'select' | string
-  required?: boolean
-  editable?: boolean
-  copyable?: boolean
-  options?: string[]
-  validation?: { min?: number; max?: number; pattern?: string }
-  layout?: 'hero' | 'primary' | 'default' | 'full-width' | 'multiline' | string
-}
-
-export interface ObjectDefinition {
-  label: string
-  attributes: AttributeDefinition[]
-  presentation?: { hero?: { key: string; titleKey?: string; valueKey?: string; appearance?: 'color' | 'text' | string } }
-}
-export type AttributeSchema = Record<string, ObjectDefinition>
-
-export interface DesignObject {
-  id: string
-  type: string
-  name: string
-  value?: string
-  description?: string
-  [key: string]: unknown
-}
-
 /* --- Linear versioning model (spec §3) --- */
 
+/**
+ * A corporate-design color. RGB, CMYK, Pantone and RAL are all maintained by
+ * hand and never auto-converted — integrations pick the representation they need.
+ * Unset representations are an empty array ([]) or empty string.
+ */
 export interface Color {
   id: string
   name: string
-  model: string   // e.g. Process | Spot
-  space: string   // e.g. CMYK
-  value: number[] // CMYK channels [c, m, y, k]
+  rgb: number[]    // [r, g, b] 0–255
+  cmyk: number[]   // [c, m, y, k] 0–100
+  pantone: string
+  ral: string
 }
 
 export interface Font {
