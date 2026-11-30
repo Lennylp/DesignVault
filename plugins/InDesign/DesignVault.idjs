@@ -1,7 +1,7 @@
 /*
  * DesignVault.idjs — single-file, manual, read-only UXP script for InDesign 18.5+.
- * Uses only the existing DesignVault REST API and Adobe's documented UXP APIs.
- * Font files can be copied to a user-selected document folder/Document Fonts;
+ * Reads the latest DesignVault snapshot through the existing REST API.
+ * Font files are copied to the INDD project's Document Fonts folder;
  * the script does not claim that InDesign activated them in the current session.
  */
 (async function () {
@@ -65,13 +65,8 @@
     token.spellcheck = false;
     const repoLabel = element("div", "Repository: not connected", panel);
     repoLabel.style.marginTop = "10px";
-    const branchLabel = element("label", "Branch", panel);
-    branchLabel.style.display = "block";
-    branchLabel.style.marginTop = "8px";
-    const branch = element("select", undefined, branchLabel);
-    branch.style.display = "block";
-    branch.style.width = "100%";
-    branch.disabled = true;
+    const versionLabel = element("div", "Version: —", panel);
+    versionLabel.style.marginTop = "8px";
     const connection = button(panel, "Verbinden", false);
     connection.style.marginRight = "8px";
     const rgb = checkbox(panel, "RGB importieren", true);
@@ -88,6 +83,7 @@
     cancel.style.marginLeft = "8px";
 
     let repository = null;
+    let latestVersion = 0;
     let busy = false;
     function setStatus(message, isError) {
       status.textContent = message;
@@ -102,9 +98,9 @@
     function resetConnection() {
       if (!repository || busy) return;
       repository = null;
-      branch.disabled = true;
       install.disabled = true;
       repoLabel.textContent = "Repository: not connected";
+      versionLabel.textContent = "Version: —";
       setStatus("API-Adresse oder Token geändert. Bitte erneut verbinden.", false);
     }
     api.addEventListener("input", resetConnection);
@@ -118,22 +114,13 @@
         const session = await apiGet(root + "/session", token.value.trim());
         repository = session.repository;
         if (!repository || !repository.id) throw new Error("Das Token hat kein gültiges Repository zurückgegeben.");
-        const data = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/branches", token.value.trim());
-        const branches = Array.isArray(data.branches) ? data.branches : [];
-        if (!branches.length) throw new Error("Für dieses Repository wurden keine Branches gefunden.");
-        branch.replaceChildren();
-        branches.forEach(function (item) {
-          const option = element("option", item.name, branch);
-          option.value = item.name;
-        });
-        const main = branches.find(function (item) { return item.name === "main"; });
-        branch.value = main ? "main" : branches[0].name;
-        branch.disabled = false;
+        const latest = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/latest", token.value.trim());
+        latestVersion = latest.version && Number(latest.version.version) || 0;
         repoLabel.textContent = "Repository: " + (repository.name || repository.id);
-        setStatus("Verbindung erfolgreich. Bitte Branch prüfen und Installieren klicken.", false);
+        versionLabel.textContent = "Aktuelle Version: " + latestVersion;
+        setStatus("Verbindung erfolgreich. Der aktuelle Versionsstand kann importiert werden.", false);
       } catch (error) {
         repository = null;
-        branch.disabled = true;
         setStatus(userMessage(error), true);
       } finally { setBusy(false); }
     });
@@ -144,7 +131,7 @@
       if (busy || !repository) return;
       setBusy(true);
       try {
-        await installDesign({ apiRoot: normalizeApiRoot(api.value), token: token.value.trim(), repository: repository, branch: branch.value, rgb: rgb.checked, cmyk: cmyk.checked, setStatus: setStatus });
+        await installDesign({ apiRoot: normalizeApiRoot(api.value), token: token.value.trim(), repository: repository, rgb: rgb.checked, cmyk: cmyk.checked, setStatus: setStatus });
         dialog.close("installed");
       } catch (error) {
         setStatus(userMessage(error), true);
@@ -218,30 +205,26 @@
 
     options.setStatus("DesignVault-Daten werden geladen …", false);
     const id = encodeURIComponent(options.repository.id);
-    const branchQuery = "?branch=" + encodeURIComponent(options.branch);
-    const responses = await Promise.all([
-      apiGet(options.apiRoot + "/repositories/" + id + "/objects" + branchQuery, options.token),
-      apiGet(options.apiRoot + "/repositories/" + id + "/typography" + branchQuery, options.token),
-      apiGet(options.apiRoot + "/repositories/" + id + "/font-assets" + branchQuery, options.token)
-    ]);
-    if (responses.some(function (data) { return data.branch !== options.branch || data.version !== responses[0].version; })) {
-      throw new Error("Der Branch wurde während des Ladens geändert. Bitte den Import erneut starten.");
-    }
-    const allObjects = array(responses[0].objects);
-    const allTypography = array(responses[1].typography);
-    const rawTypography = allTypography.filter(function (item) { return item && validName(item.name) && item.id; });
-    const rawColors = allObjects.filter(function (item) { return normalizeType(item.type) === "color" && validName(item.name); });
+    const latest = await apiGet(options.apiRoot + "/repositories/" + id + "/latest", options.token);
+    const version = latest.version;
+    if (!version || !version.snapshot) throw new Error("Die API hat keinen gültigen aktuellen Snapshot zurückgegeben.");
+    const snapshot = version.snapshot;
+    const rawTypography = array(snapshot.paragraphStyles).filter(function (item) { return item && validName(item.name) && item.id; });
+    const rawColors = array(snapshot.colors).filter(function (item) { return item && validName(item.name); });
     const uniqueStyles = uniqueNamedObjects(rawTypography);
     const uniqueColors = uniqueNamedObjects(rawColors);
     const typography = uniqueStyles.items;
-    const fontAssets = array(responses[2].fontAssets);
+    const fontAssets = array(snapshot.fonts);
     const colors = uniqueColors.items;
     const stylesById = objectMap(typography);
     const fontsById = objectMap(fontAssets);
     const colorsById = objectMap(colors);
     const neededFontIds = Object.create(null);
-    typography.forEach(function (style) { if (style.fontAssetId) neededFontIds[String(style.fontAssetId)] = true; });
-    const neededFonts = Object.keys(neededFontIds).map(function (fontId) { return fontsById[fontId]; }).filter(Boolean);
+    typography.forEach(function (style) {
+      const fontId = style.fontId || style.fontAssetId;
+      if (fontId) neededFontIds[String(fontId)] = true;
+    });
+    const neededFonts = fontAssets;
     const missingFonts = Object.keys(neededFontIds).filter(function (fontId) { return !fontsById[fontId]; });
 
     let downloaded = 0;
@@ -252,7 +235,8 @@
       const documentFonts = await chooseDocumentFontsFolder(doc);
       for (let i = 0; i < neededFonts.length; i++) {
         const asset = neededFonts[i];
-        if (!asset.fileUrl || !/^https:\/\//i.test(asset.fileUrl)) { missingFonts.push(asset.id); continue; }
+        const fileUrl = asset.file || asset.fileUrl;
+        if (!fileUrl || !/^https:\/\//i.test(fileUrl)) { missingFonts.push(asset.id); continue; }
         options.setStatus("Schriftdateien werden geladen (" + (i + 1) + "/" + neededFonts.length + ") …", false);
         const result = await downloadFont(asset, documentFonts, options.token, neededFonts);
         if (result === "downloaded") downloaded++;
@@ -265,7 +249,7 @@
     options.setStatus("Farben und Absatzformate werden angewendet …", false);
     let colorCount = 0;
     let styleCount = 0;
-    let failed = uniqueStyles.duplicates + uniqueColors.duplicates + allTypography.length - rawTypography.length;
+    let failed = uniqueStyles.duplicates + uniqueColors.duplicates + array(snapshot.paragraphStyles).length - rawTypography.length;
     let invalidColors = 0;
     colors.forEach(function (color) {
       try {
@@ -291,7 +275,7 @@
     failed += Object.keys(cyclic).length;
     typography.forEach(function (style) {
       const nativeStyle = nativeStyles[String(style.id)];
-      const baseId = style.basedOn && String(style.basedOn);
+      const baseId = (style.basedOnId || style.basedOn) && String(style.basedOnId || style.basedOn);
       if (!nativeStyle || !baseId || cyclic[String(style.id)]) return;
       if (nativeStyles[baseId]) {
         try { nativeStyle.basedOn = nativeStyles[baseId]; }
@@ -304,7 +288,7 @@
       try {
         failed += applyParagraphProperties(nativeStyle, style, fontsById, colorsById, doc);
         if (style.description && typeof nativeStyle.insertLabel === "function") nativeStyle.insertLabel("DesignVault.description", String(style.description));
-        const nextId = style.nextStyle && String(style.nextStyle);
+        const nextId = (style.nextStyleId || style.nextStyle) && String(style.nextStyleId || style.nextStyle);
         if (nextId) {
           if (nativeStyles[nextId]) nativeStyle.nextStyle = nativeStyles[nextId];
           else failed++;
@@ -360,14 +344,19 @@
   }
 
   async function downloadFont(asset, folder, readToken, allNeededAssets) {
-    const extension = String(asset.format || "").toLowerCase();
+    const fileUrl = String(asset.file || asset.fileUrl || "");
+    const urlPath = fileUrl.split(/[?#]/)[0];
+    let rawName = String(asset.fileName || asset.name || urlPath.split(/[\\/]/).pop() || "");
+    try { rawName = decodeURIComponent(rawName); } catch (_) { /* retain the original filename */ }
+    const extensionMatch = rawName.match(/\.([A-Za-z0-9]+)$/);
+    const extension = String(asset.format || (extensionMatch && extensionMatch[1]) || "").toLowerCase();
     if (!["otf", "ttf", "woff", "woff2"].includes(extension)) return "missing";
-    const rawName = String(asset.fileName || asset.name || (asset.familyName || "font") + "." + extension);
     let safeName = rawName.split(/[\\/]/).pop().replace(/[^A-Za-z0-9._ -]/g, "_");
     if (/\.[A-Za-z0-9]+$/.test(safeName)) safeName = safeName.replace(/\.[A-Za-z0-9]+$/, "");
     if (!safeName.trim()) safeName = "font";
     const collisions = allNeededAssets.filter(function (other) {
-      const otherName = String(other.fileName || other.name || (other.familyName || "font") + "." + other.format).split(/[\\/]/).pop().replace(/\.[A-Za-z0-9]+$/, "");
+      const otherUrl = String(other.file || other.fileUrl || "").split(/[?#]/)[0];
+      const otherName = String(other.fileName || other.name || otherUrl.split(/[\\/]/).pop() || (other.family || other.familyName || "font")).split(/[\\/]/).pop().replace(/\.[A-Za-z0-9]+$/, "");
       return other.id !== asset.id && otherName.toLowerCase() === safeName.toLowerCase();
     });
     const suffix = collisions.length ? "-" + String(asset.id || "font").replace(/[^A-Za-z0-9]/g, "").slice(-8) : "";
@@ -376,7 +365,9 @@
     let file = entries.find(function (entry) { return entry.isFile && entry.name === filename; });
     if (file && asset.sha256 && await matchesSha256(file, asset.sha256)) return "present";
     let response;
-    try { response = await fetch(asset.fileUrl, { method: "GET", headers: { Authorization: "Bearer " + readToken } }); }
+    // WordPress media URLs are public URLs returned in the snapshot. Avoid an
+    // Authorization header here so the static file request does not preflight.
+    try { response = await fetch(fileUrl, { method: "GET" }); }
     catch (_) { return "missing"; }
     if (!response.ok) return "missing";
     const bytes = await response.arrayBuffer();
@@ -448,6 +439,10 @@
     return [0, 2, 4].map(function (index) { return parseInt(hex.slice(index, index + 2), 16); });
   }
   function parseRgb(value) {
+    if (Array.isArray(value) && value.length >= 3) {
+      const components = value.slice(0, 3).map(Number);
+      return components.every(function (number) { return Number.isFinite(number) && number >= 0 && number <= 255; }) ? components : null;
+    }
     if (typeof value !== "string") return null;
     const match = value.match(/^rgba?\(\s*(\d+(?:\.\d+)?%?)\s*[, ]\s*(\d+(?:\.\d+)?%?)\s*[, ]\s*(\d+(?:\.\d+)?%?)/i);
     if (!match) return null;
@@ -482,7 +477,8 @@
       }
       state[id] = 1;
       const current = byId[id];
-      const base = current && current.basedOn ? String(current.basedOn) : "";
+      const baseValue = current && (current.basedOnId || current.basedOn);
+      const base = baseValue ? String(baseValue) : "";
       if (base && byId[base]) visit(base, trail.concat(id));
       state[id] = 2;
     }
@@ -527,8 +523,9 @@
       try { nativeStyle[key] = value; return true; }
       catch (_) { failures++; safeLog("DOM-Eigenschaft " + key + " nicht übernommen"); return false; }
     }
-    const font = source.fontAssetId ? fontAssetsById[String(source.fontAssetId)] : null;
-    const family = (font && font.familyName) || source.appliedFont || source.family;
+    const fontId = source.fontId || source.fontAssetId;
+    const font = fontId ? fontAssetsById[String(fontId)] : null;
+    const family = (font && (font.family || font.familyName)) || source.appliedFont || source.family;
     const styleName = source.fontStyle || (font && (font.fontStyle || inferredFontStyle(font))) || source.weight;
     if (family) assign("appliedFont", String(family));
     if (styleName) assign("fontStyle", String(styleName));
@@ -610,9 +607,10 @@
       else failures++;
     });
     ["fillColor", "strokeColor", "ruleAboveColor", "ruleBelowColor", "paragraphShadingColor", "paragraphBorderColor"].forEach(function (key) {
-      if (!source[key]) return;
-      const colorData = colorsById[String(source[key])];
-      const colorName = colorData ? colorData.name : String(source[key]);
+      const colorId = source[key] || (key === "fillColor" ? source.colorId : null);
+      if (!colorId) return;
+      const colorData = colorsById[String(colorId)];
+      const colorName = colorData ? colorData.name : String(colorId);
       const color = doc.swatches.itemByName(colorName);
       if (color && color.isValid) {
         assign(key, color);
