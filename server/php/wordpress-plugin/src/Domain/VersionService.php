@@ -104,12 +104,18 @@ final class VersionService {
             $type = strtolower((string) ($object['type'] ?? ''));
             $name = (string) ($object['name'] ?? '');
             if ($type === 'color') {
+                $cmyk = array();
+                if (isset($object['cmyk']) && is_array($object['cmyk'])) {
+                    $c = $object['cmyk'];
+                    $cmyk = isset($c['c']) ? array((int) $c['c'], (int) $c['m'], (int) $c['y'], (int) $c['k']) : array_values(array_map('intval', $c));
+                }
                 $system['colors'][] = array(
                     'id' => (string) ($object['id'] ?? Ids::color($name)),
                     'name' => $name,
-                    'model' => (string) ($object['model'] ?? 'Process'),
-                    'space' => (string) ($object['space'] ?? 'RGB'),
-                    'value' => $object['value'] ?? '',
+                    'rgb' => self::hexToRgb((string) ($object['value'] ?? '')),
+                    'cmyk' => $cmyk,
+                    'pantone' => (string) ($object['pantone'] ?? ''),
+                    'ral' => (string) ($object['ral'] ?? ''),
                 );
             } elseif ($type === 'fontasset' || $type === 'asset' || $type === 'font') {
                 $family = (string) ($object['familyName'] ?? ($object['family'] ?? $name));
@@ -135,5 +141,13 @@ final class VersionService {
             }
         }
         return $system;
+    }
+
+    /** Parse a legacy hex string into an [r,g,b] array (migration only), or []. */
+    private static function hexToRgb($value) {
+        if (!preg_match('/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim((string) $value), $m)) { return array(); }
+        $hex = $m[1];
+        if (strlen($hex) === 3) { $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2]; }
+        return array(hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
     }
 }
