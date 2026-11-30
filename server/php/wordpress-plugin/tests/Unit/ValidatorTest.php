@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 final class ValidatorTest extends TestCase {
     private function base() {
         return array(
-            'colors' => array(array('id' => 'color-blau', 'name' => 'Blau', 'model' => 'Process', 'space' => 'CMYK', 'value' => array(100, 80, 0, 10))),
+            'colors' => array(array('id' => 'color-blau', 'name' => 'Blau', 'rgb' => array(20, 80, 160), 'cmyk' => array(100, 80, 0, 10), 'pantone' => '', 'ral' => '')),
             'fonts' => array(array('id' => 'font-arial-bold', 'family' => 'Arial', 'style' => 'Bold', 'file' => 'media/arial-bold.ttf')),
             'paragraphStyles' => array(array('id' => 'ps-h1', 'name' => 'H1', 'fontId' => 'font-arial-bold', 'colorId' => 'color-blau', 'basedOnId' => null, 'nextStyleId' => null)),
         );
@@ -51,10 +51,16 @@ final class ValidatorTest extends TestCase {
         self::assertContains('file', $this->fields(Validator::validate($s)));
     }
 
-    public function testColorMissingValue(): void {
+    public function testColorWithoutAnyRepresentation(): void {
         $s = $this->base();
-        $s['colors'][0]['value'] = '';
+        $s['colors'][0] = array('id' => 'color-blau', 'name' => 'Blau', 'rgb' => array(), 'cmyk' => array(), 'pantone' => '', 'ral' => '');
         self::assertContains('value', $this->fields(Validator::validate($s)));
+    }
+
+    public function testColorWithOnlyPantoneIsValid(): void {
+        $s = $this->base();
+        $s['colors'][0] = array('id' => 'color-blau', 'name' => 'Blau', 'rgb' => array(), 'cmyk' => array(), 'pantone' => '300 C', 'ral' => '');
+        self::assertNotContains('value', $this->fields(Validator::validate($s)));
     }
 
     public function testBasedOnCycleDetected(): void {

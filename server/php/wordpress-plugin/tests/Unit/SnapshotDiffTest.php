@@ -51,6 +51,6 @@ final class SnapshotDiffTest extends TestCase {
         self::assertCount(1, $diff['colors']['added']);
         self::assertCount(1, $diff['colors']['removed']);
         self::assertCount(1, $diff['colors']['changed']);
-        self::assertArrayHasKey('value', $diff['colors']['changed'][0]['fields']);
+        self::assertArrayHasKey('cmyk', $diff['colors']['changed'][0]['fields']);
     }
 }
