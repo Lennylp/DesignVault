@@ -32,7 +32,7 @@ const en = {
 } as const
 
 export type MessageKey = keyof typeof en
-export type Language = 'en' | 'de'
+export type Language = 'en' | 'de' | 'de-ost'
 
 const de: Record<MessageKey, string> = {
   accessToken: 'REPOSITORY-TOKEN', tokenPlaceholder: 'dv_…', tokenHint: 'Bearer-Token. Wird nur im Arbeitsspeicher gehalten.',
@@ -67,10 +67,40 @@ const de: Record<MessageKey, string> = {
   commentSaved: 'Kommentar (optional)',
 }
 
+const deOst: Record<MessageKey, string> = {
+  accessToken: 'Repository-Schlüssel', tokenPlaceholder: 'dv_…', tokenHint: 'Dein Zugangsschlüssel. Bleibt brav im Arbeitsspeicher und haut nich ab.',
+  heroLineOne: 'Een System,', heroLineTwo: 'allerhand Anwendungen.', lead: 'Na, denn gib ma den Repository-Schlüssel ein.', entryTagline: 'REIN INS REPOSITORY',
+  connecting: 'Nu wird erscht ma verbunden…', openRepository: 'Na, uffmachen!', invalidToken: 'Der Schlüssel is falsch oder wurde zurückjebommert.', noPermission: 'Dafür haste keene Berechtigung, Genosse.', openFailed: 'Repository ließ sich nich uffmachen.',
+  workspace: 'Arbeitsstube', overview: 'Überblick', colors: 'Farben', typography: 'Absatzformate', fontAssets: 'Schriftdateien', spacing: 'Abstände', layouts: 'Layouts', assets: 'Zeugs', components: 'Bausteine',
+  readWrite: 'Lesen / Schreiben', readOnly: 'Nur kieken', foundationDescription: 'Die ganzen Objekte hier im Repository.', allItems: 'Alles, was da is', search: 'Objekte durchforsten…',
+  addImport: 'Dazutun / Reinladen', createObject: 'Objekt basteln', importFile: 'Daten reinholen', export: 'Raus damit', branch: 'Branch', version: 'Stand', branchLabel: 'ARBEITSZWEIG',
+  emptyTitle: 'Hier is ja nüscht!', emptyDescription: 'Mach ma een Objekt oder lad Daten rein.', noResults: 'Nüscht jefunden. Nu such ma richtich.',
+  name: 'Name', value: 'Wert', create: 'Nu erstellen', cancel: 'Ach, lass ma', saving: 'Wird weggespeichert…', type: 'Sorte', invalidObject: 'Name und wenigstens een Wert müssen schon sein.',
+  importTitle: 'Daten rinholen', importFormat: 'Format', css: 'CSS-Farbpalette', markdown: 'Markdown-Farbpalette', font: 'Schriftdatei', idml: 'IDML-Formate', chooseFile: 'Datei aussuchen', pasteText: 'CSS oder Markdown hier rinpasten',
+  importAction: 'Nu importieren', importSuccess: '{count} Objekte sind rinjekommen. Läuft!', importError: 'Datei ließ sich nich lesen.', importFailed: 'Mit dem Import is wohl wat schiefjejangen.', selectFile: 'Erst ma ne Datei aussuchen, wa.', noColorsFound: 'Keine Farben jefunden.', fileTooLargeHint: 'Mehr als 15 MB? Nu übertreib ma nich.', markdownHint: '„Name: #hex“ oder ne Markdown-Tabelle nehmen.',
+  json: 'JSON', exportCss: 'CSS-Variablen', exported: '{branch} wurde in Stand {version} rausjeschrieben.', saveError: 'Speichern hat nich jeklappt.', loadError: 'Die Objekte ließen sich nich laden.',
+  branchName: 'Name vom Branch', createBranch: 'Branch anlegen', newBranch: 'Neuer Branch', createBranchFrom: 'Ausgehend von {branch}', branchCreated: 'Branch {branch} is fertsch.', branchError: 'Branch ließ sich nich anlegen.', exportError: 'Export hat nich jeklappt.',
+  addObject: '{type} dazutun', count: '{count} Einträge', searchLabel: 'Such ma',
+  language: 'Sprache', switchLight: 'Licht anmachen', switchDark: 'Licht ausmachen', close: 'Zumachen',
+  apiNotConfigured: 'API-Adresse is noch nich eingestellt.', networkError: 'Server is nich zu erreichen. Vielleicht macht der grad Mittag.', requestFailed: 'Anfrage is schiefjejangen.', repositoryNotFound: 'Repository is nich uffzutreiben.', repositoryArchived: 'Das Repository liegt schon im Archiv und bleibt zu.',
+  objectCreated: '{type} is erstellt. Nu is es da.', objectUpdated: '{type} wurde auf Vordermann jebracht.', editObject: 'Bearbeiten', saveChanges: 'Änderungen festhalten', hexRgb: 'HEX / RGB', colorReferences: 'Farbwerte', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Datei uffmachen', fontFamily: 'Familie: {family}', fontWeight: 'Schnitt: {weight}',
+  colorValueHint: 'Zum Beispiel: #a85f7d oder rgb(168 95 125)',
+  sectionsColors: 'Farben', sectionsFonts: 'Schriftkram', sectionsParagraphStyles: 'Absatzformate', sectionsHistory: 'Was bisher geschah',
+  versionCurrent: 'So isses jetzt', versionLabel: 'Stand {version}', saveComment: 'Kommentar (wenn de willst)', save: 'Änderung festhalten', unsaved: 'Änderungen noch nich gespeichert',
+  unchanged: 'Is alles beim Alten. Nüscht wurde gespeichert.', saved: 'Stand {version} is gespeichert. Fein!', restored: 'Stand {version} aus Stand {source} wiederhergestellt.',
+  invalidDesign: 'Das Designsystem hat een Problem und wurde lieber nich gespeichert.', colorsCount: '{count} Farben', colorsDescription: 'Farbwerte werden von Hand gepflegt. Da wird nüscht umgerechnet.',
+  addColor: 'Neue Farbe dazutun', colorName: 'Wie soll se heißen?', delete: 'Weg damit', noColors: 'Keine Farben da.', addFirstColor: 'Na los, leg ma die erste Farbe an.',
+  fontsCount: '{count} Schriftschnitte', family: 'Familie', style: 'Schnitt', postscriptName: 'PostScript-Name', used: 'Im Einsatz', unused: 'Liegt nur rum', usedByStyle: 'Wird von eenem Absatzformat benutzt', noFonts: 'Keine Schriftarten da.', uploadFontsHint: 'Lad deine Schriften hoch (OTF, TTF, WOFF, WOFF2).', upload: 'Schrift hochladen', uploading: 'Wird hochgeladen…', uploadFailed: 'Der Font-Upload is schiefjejangen.',
+  paragraphCount: '{count} Absatzformate', sizePt: 'Größe (pt)', leading: 'Zeilenabstand', color: 'Farbe', choose: '— such dir wat aus —', basedOn: 'Basiert uff', nextStyle: 'Nächstes Format', none: '— keens —',
+  noParagraphStyles: 'Keine Absatzformate da.', addFirstParagraphStyle: 'Leg ma das erste Absatzformat an.', addParagraphStyle: 'Neues Absatzformat',
+  compare: 'Vergleichen:', versionA: 'Stand A', versionB: 'Stand B', compareAction: 'Nu vergleichen', view: 'Ankieken', restore: 'Wieder hinbiegen', noVersions: 'Noch keene Stände vorhanden.',
+  colorsLabel: 'Farben', paragraphStylesLabel: 'Absatzformate', comparison: 'Der Vergleich', commentSaved: 'Kommentar (wenn de willst)',
+}
+
 let currentLanguage: Language = 'en'
 export function setLocale(language: Language) { currentLanguage = language }
 
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  const template = (currentLanguage === 'de' ? de : en)[key]
+  const template = (currentLanguage === 'de-ost' ? deOst : currentLanguage === 'de' ? de : en)[key]
   return template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? `{${name}}`))
 }

@@ -28,9 +28,10 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [dark, setDark] = useState(() => window.localStorage.getItem('designvault-theme') === 'dark')
   const [language, setLanguage] = useState<Language>(() => {
-    const stored = window.localStorage.getItem('designvault-language') === 'de' ? 'de' : 'en'
-    setLocale(stored)
-    return stored
+    const stored = window.localStorage.getItem('designvault-language')
+    const selected: Language = stored === 'de' || stored === 'de-ost' ? stored : 'en'
+    setLocale(selected)
+    return selected
   })
 
   function changeLanguage(next: Language) { setLocale(next); setLanguage(next); window.localStorage.setItem('designvault-language', next) }
@@ -39,7 +40,7 @@ export default function App() {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     window.localStorage.setItem('designvault-theme', dark ? 'dark' : 'light')
   }, [dark])
-  useEffect(() => { document.documentElement.lang = language }, [language])
+  useEffect(() => { document.documentElement.lang = language === 'en' ? 'en' : 'de-DE' }, [language])
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(''); setLoading(true)
@@ -75,7 +76,7 @@ function ThemeButton({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   return <button className="icon-button" onClick={toggle} aria-label={dark ? t('switchLight') : t('switchDark')} title={dark ? t('switchLight') : t('switchDark')}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
 }
 function LanguageSelect({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
-  return <label className="language-select"><span className="sr-only">{t('language')}</span><select value={language} onChange={event => onChange(event.target.value as Language)} aria-label={t('language')}><option value="en">EN</option><option value="de">DE</option></select></label>
+  return <label className="language-select"><span className="sr-only">{t('language')}</span><select value={language} onChange={event => onChange(event.target.value as Language)} aria-label={t('language')}><option value="en">EN</option><option value="de">DE</option><option value="de-ost">DE Ost</option></select></label>
 }
 function ErrorBanner({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return <div className="error-banner" role="alert"><span className="error-icon">!</span><span>{message}</span><button type="button" className="dismiss-error" onClick={onDismiss} aria-label={t('close')}><X size={14} /></button></div>
