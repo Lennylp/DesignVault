@@ -206,27 +206,36 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
   function update(id: string, p: Partial<Color>) { onChange(colors.map(c => c.id === id ? { ...c, ...p } : c)) }
   function add() {
     const taken = new Set(colors.map(c => c.id))
-    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', model: 'Process', space: 'CMYK', value: [0, 0, 0, 0] }])
+    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', rgb: [0, 0, 0], cmyk: [0, 0, 0, 0], pantone: '', ral: '' }])
   }
   function remove(id: string) { onChange(colors.filter(c => c.id !== id)) }
 
   return <div>
-    <div className="section-heading"><div><h1>Farben</h1><p>{colors.length} Farbe(n)</p></div></div>
+    <div className="section-heading"><div><h1>Farben</h1><p>{colors.length} Farbe(n) · RGB, CMYK, Pantone und RAL werden manuell gepflegt (keine Umrechnung).</p></div></div>
     <div className="object-list">
-      {colors.map(color => <div key={color.id} className="object-card color-card" style={cardError(errorsById[color.id])}>
-        <div className="color-swatch" style={{ background: cmykToCss(color.value) }} aria-hidden />
-        <div className="field-row">
-          <label className="df">Name<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
-          <label className="df">Modell<select value={color.model} disabled={!canWrite} onChange={e => update(color.id, { model: e.target.value })}><option>Process</option><option>Spot</option></select></label>
-          <label className="df">Farbraum<select value={color.space} disabled={!canWrite} onChange={e => update(color.id, { space: e.target.value })}><option>CMYK</option></select></label>
+      {colors.map(color => {
+        const rgb = color.rgb.length === 3 ? color.rgb : [0, 0, 0]
+        const cmyk = color.cmyk.length === 4 ? color.cmyk : [0, 0, 0, 0]
+        return <div key={color.id} className="object-card color-card" style={cardError(errorsById[color.id])}>
+          <div className="color-swatch" style={{ background: swatchColor(color) }} aria-hidden />
+          <div className="field-row">
+            <label className="df">Name<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
+            <code className="color-id">{color.id}</code>
+            {canWrite && <button className="icon-button danger" onClick={() => remove(color.id)} aria-label="Löschen"><Trash2 size={15} /></button>}
+          </div>
+          <div className="field-row cmyk-row">
+            {(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => update(color.id, { rgb: rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v) })} /></label>)}
+          </div>
+          <div className="field-row cmyk-row">
+            {(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={cmyk[i]} disabled={!canWrite} onChange={e => update(color.id, { cmyk: cmyk.map((v, j) => j === i ? clamp(Number(e.target.value), 100) : v) })} /></label>)}
+          </div>
+          <div className="field-row">
+            <label className="df">Pantone<input value={color.pantone} disabled={!canWrite} placeholder="z. B. 300 C" onChange={e => update(color.id, { pantone: e.target.value })} /></label>
+            <label className="df">RAL<input value={color.ral} disabled={!canWrite} placeholder="z. B. RAL 5015" onChange={e => update(color.id, { ral: e.target.value })} /></label>
+          </div>
+          {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
         </div>
-        <div className="field-row cmyk-row">
-          {(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={color.value[i] ?? 0} disabled={!canWrite} onChange={e => update(color.id, { value: color.value.map((v, j) => j === i ? clamp(Number(e.target.value)) : v) })} /></label>)}
-          <code className="color-id">{color.id}</code>
-          {canWrite && <button className="icon-button danger" onClick={() => remove(color.id)} aria-label="Löschen"><Trash2 size={15} /></button>}
-        </div>
-        {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
-      </div>)}
+      })}
       {colors.length === 0 && <div className="empty-state"><h3>Keine Farben</h3><p>Lege die erste Farbe an.</p></div>}
     </div>
     {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> Neue Farbe</button>}
