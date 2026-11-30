@@ -37,3 +37,51 @@ export interface DesignObject {
   description?: string
   [key: string]: unknown
 }
+
+/* --- Linear versioning model (spec §3) --- */
+
+export interface Color {
+  id: string
+  name: string
+  model: string   // e.g. Process | Spot
+  space: string   // e.g. CMYK
+  value: number[] // CMYK channels [c, m, y, k]
+}
+
+export interface Font {
+  id: string
+  family: string
+  style: string
+  postscriptName: string
+  file: string
+}
+
+export interface ParagraphStyle {
+  id: string
+  name: string
+  fontId: string
+  pointSize: number
+  leading: number
+  colorId: string
+  basedOnId: string | null
+  nextStyleId: string | null
+}
+
+export interface DesignSystem {
+  colors: Color[]
+  fonts: Font[]
+  paragraphStyles: ParagraphStyle[]
+}
+
+export interface VersionMeta {
+  version: number
+  createdAt: string | null
+  changeDescription: string
+  comment: string | null
+}
+
+export interface VersionRecord extends VersionMeta {
+  snapshot: DesignSystem
+}
+
+export interface ValidationError { field: string; objectId: string; message: string }

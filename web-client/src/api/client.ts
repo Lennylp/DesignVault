@@ -1,11 +1,11 @@
-import type { AttributeSchema, DesignObject, Permission, Repository } from '../types'
+import type { AttributeSchema, DesignObject, DesignSystem, Permission, Repository, VersionMeta, VersionRecord } from '../types'
 import { t } from '../i18n/messages'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 const baseUrl = (configuredBaseUrl || (typeof window !== 'undefined' ? `${window.location.origin}/wp-json/designvault/v1` : '')).replace(/\/$/, '')
 
 export class ApiError extends Error {
-  constructor(message: string, readonly code: string, readonly status?: number) {
+  constructor(message: string, readonly code: string, readonly status?: number, readonly details?: unknown) {
     super(message)
     this.name = 'ApiError'
   }
@@ -29,7 +29,7 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
   if (!response.ok) {
     const error = body?.error || body
     const message = error?.message || `${response.status === 404 ? t('repositoryNotFound') : t('requestFailed')} (HTTP ${response.status}).`
-    throw new ApiError(message, error?.code || 'request_failed', response.status)
+    throw new ApiError(message, error?.code || 'request_failed', response.status, error?.details)
   }
   if (!body || !Object.prototype.hasOwnProperty.call(body, 'data')) throw new ApiError(t('requestFailed'), 'invalid_response', response.status)
   return body.data as T
