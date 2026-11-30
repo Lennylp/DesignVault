@@ -5,8 +5,8 @@ use DesignVault\Versioning\SnapshotDiff;
 use PHPUnit\Framework\TestCase;
 
 final class SnapshotDiffTest extends TestCase {
-    private function system($colors = array(), $fonts = array(), $styles = array()) {
-        return array('colors' => $colors, 'fonts' => $fonts, 'paragraphStyles' => $styles);
+    private function system($colors = array(), $fonts = array(), $styles = array(), $resources = array()) {
+        return array('colors' => $colors, 'fonts' => $fonts, 'paragraphStyles' => $styles, 'resources' => $resources);
     }
     private function color($id, $name, $cmyk) {
         return array('id' => $id, 'name' => $name, 'rgb' => array(), 'cmyk' => $cmyk, 'pantone' => '', 'ral' => '');
@@ -28,6 +28,19 @@ final class SnapshotDiffTest extends TestCase {
         $old = $this->system(array($this->color('color-blau', 'MeinKundenBlau', array(100, 80, 0, 10))));
         $new = $this->system(array($this->color('color-blau', 'MeinKundenBlau', array(100, 70, 0, 5))));
         self::assertSame('MeinKundenBlau CMYK: 100 80 0 10 → 100 70 0 5', SnapshotDiff::describe($old, $new));
+    }
+
+    public function testDescribeHexColorChange(): void {
+        $oldColor = array_merge($this->color('color-blau', 'Blau', array()), array('hex' => '#112233'));
+        $newColor = array_merge($this->color('color-blau', 'Blau', array()), array('hex' => '#445566'));
+        self::assertSame('Blau HEX: #112233 → #445566', SnapshotDiff::describe($this->system(array($oldColor)), $this->system(array($newColor))));
+    }
+
+    public function testResourceChangesAreVersionedAndDescribed(): void {
+        $resource = array('id' => 'resource-drive', 'name' => 'Brand assets', 'type' => 'link', 'url' => 'https://example.com/brand', 'description' => '');
+        $diff = SnapshotDiff::diff($this->system(), $this->system(array(), array(), array(), array($resource)));
+        self::assertSame(array($resource), $diff['resources']['added']);
+        self::assertSame('Ressource Brand assets hinzugefügt', SnapshotDiff::describe($this->system(), $this->system(array(), array(), array(), array($resource))));
     }
 
     public function testDescribeAddedFontAndDeletedColor(): void {

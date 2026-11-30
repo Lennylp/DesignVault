@@ -15,7 +15,7 @@ merges or drafts.
 {
   "colors": [
     { "id": "color-kundenblau", "name": "MeinKundenBlau",
-      "rgb": [20, 80, 160], "cmyk": [100, 80, 0, 10], "pantone": "300 C", "ral": "RAL 5015" }
+      "hex": "#1450A0", "rgb": [20, 80, 160], "cmyk": [100, 80, 0, 10], "pantone": "300 C", "ral": "RAL 5015" }
   ],
   "fonts": [
     { "id": "font-arial-bold", "family": "Arial", "style": "Bold",
@@ -25,15 +25,24 @@ merges or drafts.
     { "id": "ps-h1", "name": "Ueberschrift_H1", "fontId": "font-arial-bold",
       "pointSize": 24, "leading": 28, "colorId": "color-kundenblau",
       "basedOnId": null, "nextStyleId": "ps-fliesstext" }
+  ],
+  "resources": [
+    { "id": "resource-brand-assets", "name": "Brand assets", "type": "link",
+      "url": "https://example.com/brand-assets", "description": "Shared brand files" }
   ]
 }
 ```
 
 - Ids are stable (`color-…`, `font-…`, `ps-…`); names are display-only and may
   change without breaking references.
-- A color carries RGB, CMYK, Pantone and RAL — all maintained by hand, **never
-  auto-converted**. Integrations pick the representation they need. At least one
-  must be present.
+- A color carries HEX, RGB, CMYK, Pantone and RAL as independent values. The web
+  client can manually convert HEX to CMYK or CMYK to HEX on request; this standard
+  conversion has no ICC profile and can differ from print results. At least one
+  representation must be present.
+- `hex` is optional for older snapshots; the web client derives a display HEX
+  from RGB when the field is absent.
+- `resources` is optional for older snapshots and defaults to an empty list. Each
+  resource has a name, `link` or `image` type, an HTTP(S) URL and an optional description.
 - Paragraph styles reference a font (`fontId`), a color (`colorId`) and optionally
   other styles (`basedOnId`, `nextStyleId`), all by id.
 
@@ -56,7 +65,7 @@ merges or drafts.
 
 ### Save a version — `POST …/versions`
 
-Body: `{ "system": { colors, fonts, paragraphStyles }, "comment": "optional" }`.
+Body: `{ "system": { colors, fonts, paragraphStyles, resources? }, "comment": "optional" }`.
 The server validates, compares with the latest version and:
 
 - **unchanged** → `200 { "status": "unchanged", "message": … }` (no new version).
@@ -71,5 +80,6 @@ separate field. No author is recorded — DesignVault has no accounts.
 
 A save is rejected (no version written) when a paragraph style references a
 missing font or color, `basedOnId`/`nextStyleId` point to a missing style, a
-`basedOnId` chain forms a cycle, a color has no representation, or a font has no
-file. Validation runs in both the client and (authoritatively) the backend.
+`basedOnId` chain forms a cycle, a color has no representation or has an invalid
+HEX value, a resource has no name or valid HTTP(S) URL, or a font has no file.
+Validation runs in the backend.

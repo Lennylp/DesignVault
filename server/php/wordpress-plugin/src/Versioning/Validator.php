@@ -18,20 +18,43 @@ final class Validator {
         $styles = self::index($system, 'paragraphStyles');
 
         foreach (self::items($system, 'colors') as $color) {
-            // A color may carry RGB, CMYK, Pantone and RAL — all maintained by
-            // hand, never converted. At least one representation must be present.
+            // Color representations are stored independently; conversion is a UI action.
+            $hex = trim((string) ($color['hex'] ?? ''));
+            $hasHex = $hex !== '';
+            if ($hasHex && !preg_match('/^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $hex)) {
+                $errors[] = self::err('hex', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt einen gültigen HEX-Wert.');
+            }
             $hasRgb = isset($color['rgb']) && is_array($color['rgb']) && $color['rgb'] !== array();
             $hasCmyk = isset($color['cmyk']) && is_array($color['cmyk']) && $color['cmyk'] !== array();
             $hasPantone = isset($color['pantone']) && trim((string) $color['pantone']) !== '';
             $hasRal = isset($color['ral']) && trim((string) $color['ral']) !== '';
-            if (!$hasRgb && !$hasCmyk && !$hasPantone && !$hasRal) {
-                $errors[] = self::err('value', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt mindestens einen Farbwert (RGB, CMYK, Pantone oder RAL).');
+            if (!$hasHex && !$hasRgb && !$hasCmyk && !$hasPantone && !$hasRal) {
+                $errors[] = self::err('value', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt mindestens einen Farbwert (HEX, RGB, CMYK, Pantone oder RAL).');
             }
         }
 
         foreach (self::items($system, 'fonts') as $font) {
             if (empty($font['file'])) {
                 $errors[] = self::err('file', $font['id'] ?? '', 'Font "' . self::fontName($font) . '" benötigt eine Fontdatei.');
+            }
+        }
+
+        foreach (self::items($system, 'resources') as $resource) {
+            $id = (string) ($resource['id'] ?? '');
+            if (trim((string) ($resource['name'] ?? '')) === '') {
+                $errors[] = self::err('name', $id, 'Jede Ressource benötigt einen Namen.');
+            }
+            $url = trim((string) ($resource['url'] ?? ''));
+            $parts = $url !== '' ? parse_url($url) : false;
+            $validUrl = $parts && isset($parts['scheme'], $parts['host'])
+                && in_array(strtolower($parts['scheme']), array('http', 'https'), true)
+                && empty($parts['user']) && empty($parts['pass'])
+                && filter_var($url, FILTER_VALIDATE_URL);
+            if (!$validUrl) {
+                $errors[] = self::err('url', $id, 'Die URL einer Ressource muss eine gültige HTTP- oder HTTPS-Adresse sein.');
+            }
+            if (!in_array($resource['type'] ?? '', array('link', 'image'), true)) {
+                $errors[] = self::err('type', $id, 'Der Ressourcentyp muss Link oder Bild sein.');
             }
         }
 

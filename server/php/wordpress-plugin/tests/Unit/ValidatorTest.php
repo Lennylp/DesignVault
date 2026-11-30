@@ -63,6 +63,32 @@ final class ValidatorTest extends TestCase {
         self::assertNotContains('value', $this->fields(Validator::validate($s)));
     }
 
+    public function testColorWithOnlyHexIsValid(): void {
+        $s = $this->base();
+        $s['colors'][0] = array('id' => 'color-blau', 'name' => 'Blau', 'hex' => '#12AbEF', 'rgb' => array(), 'cmyk' => array(), 'pantone' => '', 'ral' => '');
+        self::assertSame(array(), Validator::validate($s));
+    }
+
+    public function testInvalidHexIsRejected(): void {
+        $s = $this->base();
+        $s['colors'][0]['hex'] = '#12345';
+        self::assertContains('hex', $this->fields(Validator::validate($s)));
+    }
+
+    public function testResourcesRequireHttpUrlAndName(): void {
+        $s = $this->base();
+        $s['resources'] = array(array('id' => 'resource-1', 'name' => '', 'type' => 'image', 'url' => 'javascript:alert(1)'));
+        $fields = $this->fields(Validator::validate($s));
+        self::assertContains('name', $fields);
+        self::assertContains('url', $fields);
+    }
+
+    public function testHttpsResourceIsValid(): void {
+        $s = $this->base();
+        $s['resources'] = array(array('id' => 'resource-drive', 'name' => 'Brand assets', 'type' => 'link', 'url' => 'https://drive.google.com/drive/folders/example', 'description' => ''));
+        self::assertSame(array(), Validator::validate($s));
+    }
+
     public function testBasedOnCycleDetected(): void {
         $s = $this->base();
         $font = $s['fonts'][0]['id'];

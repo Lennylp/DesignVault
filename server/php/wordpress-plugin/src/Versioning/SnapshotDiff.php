@@ -6,13 +6,13 @@ if (!defined('ABSPATH')) { exit; }
 /**
  * Pure comparison of two design-system snapshots, keyed by stable object id.
  *
- * A snapshot is: { colors: [...], fonts: [...], paragraphStyles: [...] }.
+ * A snapshot is: { colors: [...], fonts: [...], paragraphStyles: [...], resources: [...] }.
  * No WordPress dependency, so the diff, equality check and automatic change
  * description can be unit-tested in isolation and reused by the versioning
  * engine, the compare view and the IDML exporter.
  */
 final class SnapshotDiff {
-    const CATEGORIES = array('colors', 'fonts', 'paragraphStyles');
+    const CATEGORIES = array('colors', 'fonts', 'paragraphStyles', 'resources');
 
     /** True when both snapshots are semantically identical (order-independent). */
     public static function equal($a, $b) {
@@ -66,7 +66,7 @@ final class SnapshotDiff {
      * per change; empty string means no changes.
      */
     public static function describe($old, $new) {
-        $labels = array('colors' => 'Farbe', 'fonts' => 'Font', 'paragraphStyles' => 'Absatzformat');
+        $labels = array('colors' => 'Farbe', 'fonts' => 'Font', 'paragraphStyles' => 'Absatzformat', 'resources' => 'Ressource');
         $lines = array();
         $diff = self::diff($old, $new);
         foreach (self::CATEGORIES as $cat) {
@@ -76,7 +76,7 @@ final class SnapshotDiff {
             foreach ($diff[$cat]['changed'] as $change) {
                 $display = $change['name'] ?? $change['id'];
                 if ($cat === 'colors') {
-                    $reps = array('rgb' => 'RGB', 'cmyk' => 'CMYK', 'pantone' => 'Pantone', 'ral' => 'RAL');
+                    $reps = array('hex' => 'HEX', 'rgb' => 'RGB', 'cmyk' => 'CMYK', 'pantone' => 'Pantone', 'ral' => 'RAL');
                     $emitted = false;
                     foreach ($reps as $field => $repLabel) {
                         if (isset($change['fields'][$field])) {

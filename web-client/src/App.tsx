@@ -1,12 +1,48 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowUpRight, Check, Moon, Plus, RotateCcw, Sun, Trash2, Upload, X } from 'lucide-react'
+import { ArrowUpRight, Check, Download, ExternalLink, Moon, Plus, RotateCcw, Sun, Trash2, Upload, X } from 'lucide-react'
 import { ApiError, compareVersions, getLatest, getVersion, getVersions, openSession, restoreVersion, saveVersion, uploadFontFile } from './api/client'
-import type { Color, DesignSystem, Font, ParagraphStyle, Permission, Repository, ValidationError, VersionMeta, VersionRecord } from './types'
+import type { Color, DesignSystem, Font, ParagraphStyle, Permission, Repository, Resource, ValidationError, VersionMeta, VersionRecord } from './types'
 import { setLocale, t, type Language } from './i18n/messages'
 
-type Section = 'colors' | 'fonts' | 'paragraphStyles' | 'history'
+type Section = 'colors' | 'fonts' | 'paragraphStyles' | 'resources' | 'history'
+type QuickEntry = { repositoryId: string; name: string; repositoryName: string; token: string; permission: Permission }
 
-const emptySystem = (): DesignSystem => ({ colors: [], fonts: [], paragraphStyles: [] })
+const emptySystem = (): DesignSystem => ({ colors: [], fonts: [], paragraphStyles: [], resources: [] })
+
+function loadQuickEntries(): QuickEntry[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem('designvault-repositories') || '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is QuickEntry => item && typeof item.repositoryId === 'string' && typeof item.token === 'string' && typeof item.name === 'string' && typeof item.repositoryName === 'string' && (item.permission === 'read' || item.permission === 'write'))
+  } catch { return [] }
+}
+
+function hexFromRgb(rgb?: number[]): string {
+  if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every(v => Number.isFinite(v) && v >= 0 && v <= 255)) return ''
+  return `#${rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase()}`
+}
+
+function parseHex(value: string): number[] | null {
+  const match = value.trim().match(/^#?([\da-f]{3}|[\da-f]{6})$/i)
+  if (!match) return null
+  const hex = match[1].length === 3 ? [...match[1]].map(c => c + c).join('') : match[1]
+  return [0, 2, 4].map(index => Number.parseInt(hex.slice(index, index + 2), 16))
+}
+
+function cmykFromHex(hex: string): number[] | null {
+  const rgb = parseHex(hex)
+  if (!rgb) return null
+  const [r, g, b] = rgb.map(value => value / 255)
+  const k = 1 - Math.max(r, g, b)
+  if (k >= 1) return [0, 0, 0, 100]
+  return [((1 - r - k) / (1 - k)) * 100, ((1 - g - k) / (1 - k)) * 100, ((1 - b - k) / (1 - k)) * 100, k * 100].map(v => Math.round(v))
+}
+
+function hexFromCmyk(cmyk: number[]): string | null {
+  if (cmyk.length !== 4 || !cmyk.every(v => Number.isFinite(v) && v >= 0 && v <= 100)) return null
+  const [c, m, y, k] = cmyk.map(v => v / 100)
+  return `#${[c, m, y].map(v => Math.round(255 * (1 - v) * (1 - k)).toString(16).padStart(2, '0')).join('').toUpperCase()}`
+}
 
 /* ---- stable ids (spec §3.1): display names change, ids never do ---- */
 function slug(value: string): string {
@@ -33,8 +69,66 @@ export default function App() {
     setLocale(selected)
     return selected
   })
+  const [quickEntries, setQuickEntries] = useState<QuickEntry[]>(loadQuickEntries)
+  const [quickName, setQuickName] = useState('')
+  const [quickSaving, setQuickSaving] = useState(false)
+  const [quickNotice, setQuickNotice] = useState('')
+  const [quickError, setQuickError] = useState('')
+  const [quickOpening, setQuickOpening] = useState<string | null>(null)
+  const [quickEntryErrors, setQuickEntryErrors] = useState<Record<string, string>>({})
 
   function changeLanguage(next: Language) { setLocale(next); setLanguage(next); window.localStorage.setItem('designvault-language', next) }
+  function storeQuickEntries(next: QuickEntry[]) {
+    try { window.localStorage.setItem('designvault-repositories', JSON.stringify(next)) }
+    catch { setQuickError(t('quickStorageError')); return false }
+    setQuickEntries(next)
+    return true
+  }
+
+  async function saveQuickEntry() {
+    setQuickError(''); setQuickNotice('')
+    if (!token.trim()) { setQuickError(t('quickTokenRequired')); return }
+    setQuickSaving(true)
+    try {
+      const session = await openSession(token.trim())
+      const entry: QuickEntry = {
+        repositoryId: session.repository.id,
+        name: quickName.trim() || session.repository.name,
+        repositoryName: session.repository.name,
+        token: token.trim(),
+        permission: session.permission,
+      }
+      if (!storeQuickEntries([...quickEntries.filter(item => item.repositoryId !== entry.repositoryId), entry])) return
+      setQuickName('')
+      setQuickNotice(t('quickSaved', { name: entry.name }))
+    } catch (reason) {
+      setQuickError(reason instanceof Error ? reason.message : t('openFailed'))
+    } finally { setQuickSaving(false) }
+  }
+
+  async function openQuickEntry(entry: QuickEntry) {
+    setQuickOpening(entry.repositoryId)
+    setQuickEntryErrors(current => ({ ...current, [entry.repositoryId]: '' }))
+    try {
+      const session = await openSession(entry.token)
+      const updated = { ...entry, repositoryName: session.repository.name, permission: session.permission }
+      storeQuickEntries(quickEntries.map(item => item.repositoryId === entry.repositoryId ? updated : item))
+      setToken(entry.token)
+      setRepository(session.repository)
+      setPermission(session.permission)
+    } catch (reason) {
+      setQuickEntryErrors(current => ({ ...current, [entry.repositoryId]: reason instanceof Error ? reason.message : t('invalidToken') }))
+    } finally { setQuickOpening(null) }
+  }
+
+  function renameQuickEntry(repositoryId: string, name: string) {
+    storeQuickEntries(quickEntries.map(entry => entry.repositoryId === repositoryId ? { ...entry, name } : entry))
+  }
+
+  function deleteQuickEntry(repositoryId: string) {
+    storeQuickEntries(quickEntries.filter(entry => entry.repositoryId !== repositoryId))
+    setQuickEntryErrors(current => { const next = { ...current }; delete next[repositoryId]; return next })
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -65,15 +159,48 @@ export default function App() {
       <p className="lead">{t('lead')}</p>
       <form className="open-card" onSubmit={submit}>
         <div className="field-group"><label htmlFor="access-token">{t('accessToken')}</label><div className="input-wrap"><input autoFocus id="access-token" type="password" autoComplete="current-password" spellCheck={false} placeholder={t('tokenPlaceholder')} value={token} onChange={e => setToken(e.target.value)} /></div><div className="field-hint">{t('tokenHint')}</div></div>
+        <label className="quick-name-field">{t('quickName')}<input value={quickName} onChange={e => setQuickName(e.target.value)} placeholder={t('quickNamePlaceholder')} /></label>
         {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
-        <button className="primary-button" type="submit" disabled={loading}><span>{loading ? t('connecting') : t('openRepository')}</span><ArrowUpRight size={17} /></button>
+        {quickError && <ErrorBanner message={quickError} onDismiss={() => setQuickError('')} />}
+        {quickNotice && <div className="quick-notice" role="status">{quickNotice}</div>}
+        <div className="entry-button-row">
+          <button className="primary-button" type="submit" disabled={loading || quickSaving}><span>{loading ? t('connecting') : t('openRepository')}</span><ArrowUpRight size={17} /></button>
+          <button className="secondary-button" type="button" onClick={() => void saveQuickEntry()} disabled={loading || quickSaving}>{quickSaving ? t('saving') : t('saveRepository')}</button>
+        </div>
       </form>
+      <QuickAccessList entries={quickEntries} openingId={quickOpening} errors={quickEntryErrors} onOpen={openQuickEntry} onRename={renameQuickEntry} onDelete={deleteQuickEntry} />
     </section>
   </main>
 }
 
 function ThemeButton({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   return <button className="icon-button" onClick={toggle} aria-label={dark ? t('switchLight') : t('switchDark')} title={dark ? t('switchLight') : t('switchDark')}>{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
+}
+function QuickAccessList({ entries, openingId, errors, onOpen, onRename, onDelete }: { entries: QuickEntry[]; openingId: string | null; errors: Record<string, string>; onOpen: (entry: QuickEntry) => void; onRename: (id: string, name: string) => void; onDelete: (id: string) => void }) {
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [draftName, setDraftName] = useState('')
+  return <section className="quick-access">
+    <div className="quick-access-heading"><div><h2>{t('quickTitle')}</h2><p>{t(entries.length ? 'quickDescription' : 'quickEmpty')}</p></div></div>
+    {entries.length > 0 && <div className="quick-access-list">
+      {entries.map(entry => <article className="quick-entry" key={entry.repositoryId}>
+        <button className="quick-entry-open" type="button" onClick={() => onOpen(entry)} disabled={openingId === entry.repositoryId}>
+          <span className="quick-entry-name">{openingId === entry.repositoryId ? t('connecting') : entry.name}</span>
+          <span className="quick-entry-meta">{entry.repositoryName} · {entry.permission === 'write' ? t('readWrite') : t('readOnly')}</span>
+        </button>
+        <div className="quick-entry-actions">
+          {editingId === entry.repositoryId ? <>
+            <input aria-label={t('quickName')} value={draftName} autoFocus onChange={event => setDraftName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { onRename(entry.repositoryId, draftName.trim() || entry.repositoryName); setEditingId(null) } }} />
+            <button className="text-button" type="button" onClick={() => { onRename(entry.repositoryId, draftName.trim() || entry.repositoryName); setEditingId(null) }}>{t('save')}</button>
+            <button className="text-button" type="button" onClick={() => setEditingId(null)}>{t('cancel')}</button>
+          </> : <>
+            <button className="text-button" type="button" onClick={() => { setDraftName(entry.name); setEditingId(entry.repositoryId) }}>{t('quickRename')}</button>
+            <button className="text-button danger-text" type="button" onClick={() => onDelete(entry.repositoryId)}>{t('delete')}</button>
+          </>}
+        </div>
+        {errors[entry.repositoryId] && <p className="quick-entry-error" role="alert">{errors[entry.repositoryId]}</p>}
+      </article>)}
+    </div>}
+  </section>
 }
 function LanguageSelect({ language, onChange }: { language: Language; onChange: (language: Language) => void }) {
   return <label className="language-select"><span className="sr-only">{t('language')}</span><select value={language} onChange={event => onChange(event.target.value as Language)} aria-label={t('language')}><option value="en">EN</option><option value="de">DE</option><option value="de-ost">DE Ost</option></select></label>
@@ -82,10 +209,11 @@ function ErrorBanner({ message, onDismiss }: { message: string; onDismiss: () =>
   return <div className="error-banner" role="alert"><span className="error-icon">!</span><span>{message}</span><button type="button" className="dismiss-error" onClick={onDismiss} aria-label={t('close')}><X size={14} /></button></div>
 }
 
-const SECTIONS: { key: Section; label: 'sectionsColors' | 'sectionsFonts' | 'sectionsParagraphStyles' | 'sectionsHistory' }[] = [
+const SECTIONS: { key: Section; label: 'sectionsColors' | 'sectionsFonts' | 'sectionsParagraphStyles' | 'sectionsResources' | 'sectionsHistory' }[] = [
   { key: 'colors', label: 'sectionsColors' },
   { key: 'fonts', label: 'sectionsFonts' },
   { key: 'paragraphStyles', label: 'sectionsParagraphStyles' },
+  { key: 'resources', label: 'sectionsResources' },
   { key: 'history', label: 'sectionsHistory' },
 ]
 
@@ -189,6 +317,8 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
           <FontsEditor system={system} canWrite={canWrite} token={token} repoId={repository.id} errorsById={errorsById} onChange={fonts => patch({ fonts })} onError={setError} />
         ) : active === 'paragraphStyles' ? (
           <ParagraphStylesEditor system={system} canWrite={canWrite} errorsById={errorsById} onChange={paragraphStyles => patch({ paragraphStyles })} />
+        ) : active === 'resources' ? (
+          <ResourcesEditor resources={system.resources} canWrite={canWrite} onChange={resources => patch({ resources })} />
         ) : (
           <HistoryView repoId={repository.id} token={token} canWrite={canWrite} currentVersion={currentVersion} onRestore={restore} onError={setError} />
         )}
@@ -198,18 +328,49 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
 }
 
 function normalize(snapshot: DesignSystem | undefined): DesignSystem {
-  return { colors: snapshot?.colors ?? [], fonts: snapshot?.fonts ?? [], paragraphStyles: snapshot?.paragraphStyles ?? [] }
+  return {
+    colors: (snapshot?.colors ?? []).map(color => ({
+      ...color,
+      hex: typeof color.hex === 'string' ? color.hex : hexFromRgb(color.rgb),
+      rgb: Array.isArray(color.rgb) ? color.rgb : [],
+      cmyk: Array.isArray(color.cmyk) ? color.cmyk : [],
+      pantone: color.pantone ?? '',
+      ral: color.ral ?? '',
+    })),
+    fonts: snapshot?.fonts ?? [],
+    paragraphStyles: snapshot?.paragraphStyles ?? [],
+    resources: (snapshot?.resources ?? []).map(resource => ({
+      ...resource,
+      name: resource.name ?? '',
+      type: resource.type === 'image' ? 'image' : 'link',
+      url: resource.url ?? '',
+      description: resource.description ?? '',
+    })),
+  }
 }
 
 /* ------------------------------------------------------------- Colors */
 
 function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Color[]; canWrite: boolean; errorsById: Record<string, string[]>; onChange: (colors: Color[]) => void }) {
+  const [conversionErrors, setConversionErrors] = useState<Record<string, string>>({})
   function update(id: string, p: Partial<Color>) { onChange(colors.map(c => c.id === id ? { ...c, ...p } : c)) }
   function add() {
     const taken = new Set(colors.map(c => c.id))
-    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', rgb: [0, 0, 0], cmyk: [0, 0, 0, 0], pantone: '', ral: '' }])
+    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', hex: '#000000', rgb: [0, 0, 0], cmyk: [0, 0, 0, 100], pantone: '', ral: '' }])
   }
   function remove(id: string) { onChange(colors.filter(c => c.id !== id)) }
+  function hexToCmyk(color: Color) {
+    const result = cmykFromHex(color.hex)
+    if (!result) { setConversionErrors(current => ({ ...current, [color.id]: t('invalidHex') })); return }
+    setConversionErrors(current => ({ ...current, [color.id]: '' }))
+    update(color.id, { cmyk: result })
+  }
+  function cmykToHex(color: Color, values: number[]) {
+    const result = hexFromCmyk(values)
+    if (!result) { setConversionErrors(current => ({ ...current, [color.id]: t('invalidCmyk') })); return }
+    setConversionErrors(current => ({ ...current, [color.id]: '' }))
+    update(color.id, { hex: result })
+  }
 
   return <div>
     <div className="section-heading"><div><h1>{t('colors')}</h1><p>{t('colorsCount', { count: colors.length })} · {t('colorsDescription')}</p></div></div>
@@ -220,20 +381,28 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
         return <div key={color.id} className="object-card color-card" style={cardError(errorsById[color.id])}>
           <div className="color-swatch" style={{ background: swatchColor(color) }} aria-hidden />
           <div className="field-row">
-            <label className="df">Name<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
-            <code className="color-id">{color.id}</code>
-            {canWrite && <button className="icon-button danger" onClick={() => remove(color.id)} aria-label="Löschen"><Trash2 size={15} /></button>}
+            <label className="df">{t('name')}<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
+            <div className="record-actions"><code className="color-id">{color.id}</code>{canWrite && <button className="icon-button danger" onClick={() => remove(color.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
           </div>
-          <div className="field-row cmyk-row">
-            {(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => update(color.id, { rgb: rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v) })} /></label>)}
+          <div className="conversion-row">
+            <label className="df">{t('hexLabel')}<input value={color.hex} disabled={!canWrite} placeholder="#a85f7d" onChange={e => { update(color.id, { hex: e.target.value }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>
+            {canWrite && <button className="outline-button conversion-button" type="button" onClick={() => hexToCmyk(color)}>{t('hexToCmyk')}</button>}
           </div>
-          <div className="field-row cmyk-row">
-            {(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={cmyk[i]} disabled={!canWrite} onChange={e => update(color.id, { cmyk: cmyk.map((v, j) => j === i ? clamp(Number(e.target.value), 100) : v) })} /></label>)}
+          <div className="component-row">
+            <div className="component-group"><span className="component-group-label">RGB</span>{(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => update(color.id, { rgb: rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v) })} /></label>)}</div>
+          </div>
+          <div className="cmyk-conversion-row">
+            <div className="component-group"><span className="component-group-label">CMYK</span>{(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={cmyk[i]} disabled={!canWrite} onChange={e => { update(color.id, { cmyk: cmyk.map((v, j) => j === i ? clamp(Number(e.target.value), 100) : v) }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>)}</div>
+            {canWrite && <button className="outline-button conversion-button" type="button" onClick={() => cmykToHex(color, cmyk)}>{t('cmykToHex')}</button>}
           </div>
           <div className="field-row">
-            <label className="df">Pantone<input value={color.pantone} disabled={!canWrite} placeholder="z. B. 300 C" onChange={e => update(color.id, { pantone: e.target.value })} /></label>
-            <label className="df">RAL<input value={color.ral} disabled={!canWrite} placeholder="z. B. RAL 5015" onChange={e => update(color.id, { ral: e.target.value })} /></label>
+            <label className="df">Pantone<input value={color.pantone} disabled={!canWrite} placeholder="300 C" onChange={e => update(color.id, { pantone: e.target.value })} /></label>
           </div>
+          <div className="field-row">
+            <label className="df">RAL<input value={color.ral} disabled={!canWrite} placeholder="RAL 5015" onChange={e => update(color.id, { ral: e.target.value })} /></label>
+          </div>
+          <p className="conversion-note">{t('colorConversionNote')}</p>
+          {conversionErrors[color.id] && <div className="field-error" role="alert">{conversionErrors[color.id]}</div>}
           {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
         </div>
       })}
@@ -248,6 +417,11 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
 function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, onError }: { system: DesignSystem; canWrite: boolean; token: string; repoId: string; errorsById: Record<string, string[]>; onChange: (fonts: Font[]) => void; onError: (m: string) => void }) {
   const [uploading, setUploading] = useState(false)
   const fonts = system.fonts
+  const families = useMemo(() => {
+    const groups = new Map<string, Font[]>()
+    fonts.forEach(font => groups.set(font.family, [...(groups.get(font.family) ?? []), font]))
+    return Array.from(groups.entries())
+  }, [fonts])
   const usedFontIds = useMemo(() => new Set(system.paragraphStyles.map(p => p.fontId)), [system.paragraphStyles])
   function update(id: string, p: Partial<Font>) { onChange(fonts.map(f => f.id === id ? { ...f, ...p } : f)) }
   function remove(id: string) { if (usedFontIds.has(id)) return; onChange(fonts.filter(f => f.id !== id)) }
@@ -270,22 +444,29 @@ function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, on
   }
 
   return <div>
-    <div className="section-heading"><div><h1>Fonts</h1><p>{fonts.length} Schriftschnitt(e)</p></div></div>
+    <div className="section-heading"><div><h1>{t('sectionsFonts')}</h1><p>{t('fontsCount', { count: fonts.length })}</p></div></div>
     <div className="object-list">
-      {fonts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
-        <div className="field-row">
-          <label className="df">{t('family')}<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
-          <label className="df">{t('style')}<input value={font.style} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
-          <label className="df">{t('postscriptName')}<input value={font.postscriptName} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} /></label>
-        </div>
-        <div className="field-row">
-          <span className="font-file">{font.file ? font.file.split('/').pop() : '—'}</span>
-          <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? t('used') : t('unused')}</span>
-          <code className="color-id">{font.id}</code>
-          {canWrite && <button className="icon-button danger" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}
-        </div>
-        {errorsById[font.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
-      </div>)}
+      {families.map(([family, cuts]) => <section className="font-family-group" key={family}>
+        <h2>{family}</h2>
+        {cuts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
+          <div className="field-row">
+            <label className="df">{t('family')}<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
+          </div>
+          <div className="field-row">
+            <label className="df">{t('style')}<input value={font.style} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
+          </div>
+          <div className="field-row">
+            <label className="df">{t('postscriptName')}<input value={font.postscriptName} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} /></label>
+          </div>
+          <div className="font-file-row">
+            <span className="font-file">{font.file ? font.file.split('/').pop() : '—'}</span>
+            {font.file && <a className="file-link" href={font.file} download target="_blank" rel="noreferrer"><Download size={14} />{t('fontDownload')}</a>}
+            <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? t('used') : t('unused')}</span>
+          </div>
+          <div className="record-actions"><code className="color-id">{font.id}</code>{canWrite && <button className="icon-button danger" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
+          {errorsById[font.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
+        </div>)}
+      </section>)}
       {fonts.length === 0 && <div className="empty-state"><h3>{t('noFonts')}</h3><p>{t('uploadFontsHint')}</p></div>}
     </div>
     {canWrite && <label className="add-at-bottom"><Upload size={16} /> {uploading ? t('uploading') : t('upload')}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label>}
@@ -308,25 +489,65 @@ function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { sys
     <div className="object-list">
       {styles.map(style => <div key={style.id} className="object-card" style={cardError(errorsById[style.id])}>
         <div className="field-row">
-          <label className="df">Name<input value={style.name} disabled={!canWrite} onChange={e => update(style.id, { name: e.target.value })} /></label>
-          <label className="df mini">Größe (pt)<input type="number" value={style.pointSize} disabled={!canWrite} onChange={e => update(style.id, { pointSize: Number(e.target.value) })} /></label>
-          <label className="df mini">Zeilenabstand<input type="number" value={style.leading} disabled={!canWrite} onChange={e => update(style.id, { leading: Number(e.target.value) })} /></label>
+          <label className="df">{t('name')}<input value={style.name} disabled={!canWrite} onChange={e => update(style.id, { name: e.target.value })} /></label>
         </div>
         <div className="field-row">
-          <label className="df">Font<select value={style.fontId} disabled={!canWrite} onChange={e => update(style.id, { fontId: e.target.value })}><option value="">— wählen —</option>{system.fonts.map(f => <option key={f.id} value={f.id}>{f.family} {f.style}</option>)}</select></label>
-          <label className="df">Farbe<select value={style.colorId} disabled={!canWrite} onChange={e => update(style.id, { colorId: e.target.value })}><option value="">— wählen —</option>{system.colors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="df mini">{t('sizePt')}<input type="number" value={style.pointSize} disabled={!canWrite} onChange={e => update(style.id, { pointSize: Number(e.target.value) })} /></label>
         </div>
         <div className="field-row">
-          <label className="df">Basiert auf<select value={style.basedOnId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { basedOnId: e.target.value || null })}><option value="">— keins —</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <label className="df">Nächstes Format<select value={style.nextStyleId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { nextStyleId: e.target.value || null })}><option value="">— keins —</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <code className="color-id">{style.id}</code>
-          {canWrite && <button className="icon-button danger" onClick={() => remove(style.id)} aria-label="Löschen"><Trash2 size={15} /></button>}
+          <label className="df mini">{t('leading')}<input type="number" value={style.leading} disabled={!canWrite} onChange={e => update(style.id, { leading: Number(e.target.value) })} /></label>
         </div>
+        <div className="field-row">
+          <label className="df">{t('fontFamilyCut')}<select value={style.fontId} disabled={!canWrite} onChange={e => update(style.id, { fontId: e.target.value })}><option value="">{t('choose')}</option>{Array.from(new Set(system.fonts.map(font => font.family))).map(family => <optgroup key={family} label={family}>{system.fonts.filter(font => font.family === family).map(font => <option key={font.id} value={font.id}>{font.style || font.postscriptName || t('style')} ({font.family})</option>)}</optgroup>)}</select></label>
+        </div>
+        <div className="field-row">
+          <label className="df">{t('color')}<select value={style.colorId} disabled={!canWrite} onChange={e => update(style.id, { colorId: e.target.value })}><option value="">{t('choose')}</option>{system.colors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        </div>
+        <div className="field-row">
+          <label className="df">{t('basedOn')}<select value={style.basedOnId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { basedOnId: e.target.value || null })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        </div>
+        <div className="field-row">
+          <label className="df">{t('nextStyle')}<select value={style.nextStyleId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { nextStyleId: e.target.value || null })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        </div>
+        <div className="record-actions"><code className="color-id">{style.id}</code>{canWrite && <button className="icon-button danger" onClick={() => remove(style.id)} aria-label={t('delete')}><Trash2 size={15} /></button>}</div>
         {errorsById[style.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
       </div>)}
       {styles.length === 0 && <div className="empty-state"><h3>{t('noParagraphStyles')}</h3><p>{t('addFirstParagraphStyle')}</p></div>}
     </div>
     {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> {t('addParagraphStyle')}</button>}
+  </div>
+}
+
+/* ------------------------------------------------------------- Resources */
+
+function ResourcesEditor({ resources, canWrite, onChange }: { resources: Resource[]; canWrite: boolean; onChange: (resources: Resource[]) => void }) {
+  function update(id: string, patch: Partial<Resource>) { onChange(resources.map(resource => resource.id === id ? { ...resource, ...patch } : resource)) }
+  function add() {
+    const taken = new Set(resources.map(resource => resource.id))
+    onChange([...resources, { id: uniqueId('resource', 'new-resource', taken), name: '', type: 'link', url: '', description: '' }])
+  }
+  function remove(id: string) { onChange(resources.filter(resource => resource.id !== id)) }
+  function isHttpUrl(value: string) {
+    try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' } catch { return false }
+  }
+
+  return <div>
+    <div className="section-heading"><div><h1>{t('sectionsResources')}</h1><p>{t('resourcesDescription')}</p></div></div>
+    <div className="object-list">
+      {resources.map(resource => <article key={resource.id} className="object-card resource-card">
+        <div className="resource-fields">
+          <label className="df">{t('resourceName')}<input value={resource.name} disabled={!canWrite} onChange={event => update(resource.id, { name: event.target.value })} /></label>
+          <label className="df">{t('resourceType')}<select value={resource.type} disabled={!canWrite} onChange={event => update(resource.id, { type: event.target.value as Resource['type'] })}><option value="link">{t('resourceLink')}</option><option value="image">{t('resourceImage')}</option></select></label>
+          <label className="df">{t('resourceUrl')}<input type="url" value={resource.url} disabled={!canWrite} placeholder="https://…" onChange={event => update(resource.id, { url: event.target.value })} /></label>
+          <label className="df">{t('resourceDescription')}<textarea rows={2} value={resource.description} disabled={!canWrite} onChange={event => update(resource.id, { description: event.target.value })} /></label>
+        </div>
+        {resource.type === 'image' && isHttpUrl(resource.url) && <img className="resource-preview" src={resource.url} alt={resource.name || t('resourceImage')} loading="lazy" />}
+        {isHttpUrl(resource.url) && <a className="resource-open" href={resource.url} target="_blank" rel="noreferrer"><ExternalLink size={15} />{t('resourceOpen')}</a>}
+        <div className="record-actions"><code className="color-id">{resource.id}</code>{canWrite && <button className="icon-button danger" type="button" aria-label={t('delete')} onClick={() => remove(resource.id)}><Trash2 size={15} /></button>}</div>
+      </article>)}
+      {resources.length === 0 && <div className="empty-state"><h3>{t('resourcesEmpty')}</h3><p>{t('resourcesEmptyDescription')}</p></div>}
+    </div>
+    {canWrite && <button className="add-at-bottom" type="button" onClick={add}><Plus size={16} /> {t('resourceAdd')}</button>}
   </div>
 }
 
@@ -347,7 +568,7 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
     return () => { cancelled = true }
   }, [repoId, token, currentVersion, onError])
 
-  async function view(v: number) { try { setViewing(await getVersion(repoId, token, v)) } catch (r) { onError(r instanceof Error ? r.message : 'Fehler') } }
+  async function view(v: number) { try { const record = await getVersion(repoId, token, v); setViewing({ ...record, snapshot: normalize(record.snapshot) }) } catch (r) { onError(r instanceof Error ? r.message : 'Fehler') } }
   async function runCompare() { if (a === '' || b === '') return; try { setDiff((await compareVersions(repoId, token, Number(a), Number(b))).diff) } catch (r) { onError(r instanceof Error ? r.message : 'Fehler') } }
 
   return <div>
@@ -380,6 +601,7 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
           <h3>Farben ({viewing.snapshot.colors.length})</h3>{viewing.snapshot.colors.map(c => <div key={c.id} className="snap-line"><span className="color-swatch tiny" style={{ background: swatchColor(c) }} /> {c.name} — {colorSummary(c)}</div>)}
           <h3>Fonts ({viewing.snapshot.fonts.length})</h3>{viewing.snapshot.fonts.map(f => <div key={f.id} className="snap-line">{f.family} {f.style}</div>)}
           <h3>Absatzformate ({viewing.snapshot.paragraphStyles.length})</h3>{viewing.snapshot.paragraphStyles.map(s => <div key={s.id} className="snap-line">{s.name} — {s.pointSize}/{s.leading} pt</div>)}
+          <h3>{t('sectionsResources')} ({viewing.snapshot.resources.length})</h3>{viewing.snapshot.resources.map(resource => <div key={resource.id} className="snap-line">{resource.name} — {resource.url}</div>)}
         </div>
       </section>
     </div>}
@@ -387,7 +609,7 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
 }
 
 function DiffView({ diff, onClose }: { diff: Record<string, { added: unknown[]; removed: unknown[]; changed: unknown[] }>; onClose: () => void }) {
-  const labels: Record<string, string> = { colors: 'Farben', fonts: 'Fonts', paragraphStyles: 'Absatzformate' }
+  const labels: Record<string, string> = { colors: t('colors'), fonts: t('sectionsFonts'), paragraphStyles: t('sectionsParagraphStyles'), resources: t('sectionsResources') }
   const nameOf = (o: unknown) => { const r = o as { name?: string; family?: string; style?: string; id?: string }; return r.name || [r.family, r.style].filter(Boolean).join(' ') || r.id || '?' }
   return <div className="diff-box">
     <div className="diff-head"><strong>Vergleich</strong><button className="icon-button" onClick={onClose} aria-label={t('close')}><X size={14} /></button></div>
@@ -415,12 +637,15 @@ function cmykToCss(value: number[]): string {
 }
 /** Display-only preview colour (never stored): prefer RGB, then CMYK. */
 function swatchColor(color: Color): string {
+  const hex = parseHex(color.hex || '')
+  if (hex) return `rgb(${hex.join(', ')})`
   if (color.rgb.length === 3) return `rgb(${color.rgb.map(v => clamp(Number(v), 255)).join(', ')})`
   if (color.cmyk.length === 4) return cmykToCss(color.cmyk)
   return '#ddd'
 }
 function colorSummary(color: Color): string {
   const parts: string[] = []
+  if (parseHex(color.hex || '')) parts.push(`HEX ${color.hex}`)
   if (color.rgb.length === 3) parts.push(`RGB ${color.rgb.join(' ')}`)
   if (color.cmyk.length === 4) parts.push(`CMYK ${color.cmyk.join(' ')}`)
   if (color.pantone) parts.push(`Pantone ${color.pantone}`)

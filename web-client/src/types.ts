@@ -20,6 +20,7 @@ export type Permission = 'read' | 'write'
 export interface Color {
   id: string
   name: string
+  hex: string
   rgb: number[]    // [r, g, b] 0–255
   cmyk: number[]   // [c, m, y, k] 0–100
   pantone: string
@@ -45,10 +46,19 @@ export interface ParagraphStyle {
   nextStyleId: string | null
 }
 
+export interface Resource {
+  id: string
+  name: string
+  type: 'link' | 'image'
+  url: string
+  description: string
+}
+
 export interface DesignSystem {
   colors: Color[]
   fonts: Font[]
   paragraphStyles: ParagraphStyle[]
+  resources: Resource[]
 }
 
 export interface VersionMeta {
