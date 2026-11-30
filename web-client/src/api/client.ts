@@ -95,3 +95,46 @@ export async function exportBranch(id: string, token: string, branch: string, fo
   const content = format === 'json' ? JSON.stringify(result.content, null, 2) : result.content
   return { blob: new Blob([content], { type: format === 'json' ? 'application/json' : 'text/css' }), version: result.version }
 }
+
+/* --- Linear versioning API (spec §9) --- */
+
+export async function getLatest(id: string, token: string): Promise<VersionRecord> {
+  return (await request<{ version: VersionRecord }>(`/repositories/${encodeURIComponent(id)}/latest?r=${crypto.randomUUID()}`, token)).version
+}
+
+export async function getVersions(id: string, token: string): Promise<VersionMeta[]> {
+  return (await request<{ versions: VersionMeta[] }>(`/repositories/${encodeURIComponent(id)}/versions?r=${crypto.randomUUID()}`, token)).versions
+}
+
+export async function getVersion(id: string, token: string, version: number): Promise<VersionRecord> {
+  return (await request<{ version: VersionRecord }>(`/repositories/${encodeURIComponent(id)}/versions/${version}`, token)).version
+}
+
+export interface SaveVersionResult { status: 'saved' | 'unchanged'; version?: VersionRecord; message?: string }
+
+export async function saveVersion(id: string, token: string, system: DesignSystem, comment: string): Promise<SaveVersionResult> {
+  return request<SaveVersionResult>(`/repositories/${encodeURIComponent(id)}/versions`, token, { method: 'POST', body: JSON.stringify({ system, comment }) })
+}
+
+export async function restoreVersion(id: string, token: string, version: number): Promise<VersionRecord> {
+  return (await request<{ version: VersionRecord }>(`/repositories/${encodeURIComponent(id)}/versions/${version}/restore`, token, { method: 'POST', body: JSON.stringify({}) })).version
+}
+
+export async function compareVersions(id: string, token: string, a: number, b: number): Promise<{ from: number; to: number; diff: Record<string, { added: unknown[]; removed: unknown[]; changed: unknown[] }> }> {
+  return request(`/repositories/${encodeURIComponent(id)}/versions/compare?a=${a}&b=${b}`, token)
+}
+
+/**
+ * Upload a single font file. Reuses the existing font import (which stores the
+ * file in the WordPress media library and detects basic metadata) and maps the
+ * result onto the linear-model font shape. Family/style/PostScript name remain
+ * editable afterwards.
+ */
+export async function uploadFontFile(id: string, token: string, file: File): Promise<{ family: string; style: string; postscriptName: string; file: string }> {
+  const result = await uploadImport(id, token, 'main', 'font', file)
+  const assets = result.objects.filter(o => ['fontasset', 'font_asset', 'asset'].includes(String(o.type).toLowerCase()))
+  const uploaded = assets.sort((a, b) => String(b.uploadedAt ?? '').localeCompare(String(a.uploadedAt ?? '')))[0]
+  const family = String((uploaded?.familyName ?? uploaded?.family ?? file.name.replace(/\.[^.]+$/, '')) || 'Font')
+  const style = String(uploaded?.style === 'italic' ? 'Italic' : (uploaded?.style ?? 'Regular')) || 'Regular'
+  return { family, style, postscriptName: '', file: String(uploaded?.fileUrl ?? uploaded?.file ?? '') }
+}
