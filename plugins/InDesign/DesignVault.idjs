@@ -10,142 +10,99 @@
   const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions } = require("indesign");
   const { localFileSystem } = require("uxp").storage;
 
-  function element(tag, text, parent) {
-    const node = document.createElement(tag);
-    if (text !== undefined) node.textContent = text;
-    if (parent) parent.appendChild(node);
-    return node;
+  // A .idjs UXP script has no HTML DOM (no `document`, no <dialog>). The UI is
+  // therefore built with InDesign's own modal dialog objects (app.dialogs),
+  // which are available to scripts.
+  function addLines(column, text) {
+    String(text).split("\n").forEach(function (line) {
+      column.staticTexts.add({ staticLabel: line.length ? line : " " });
+    });
   }
-  function field(parent, labelText, type, value) {
-    const label = element("label", undefined, parent);
-    label.style.display = "block";
-    label.style.margin = "8px 0 3px";
-    element("span", labelText, label);
-    const input = element(type === "select" ? "select" : "input", undefined, label);
-    if (type !== "select") input.type = type;
-    if (value !== undefined) input.value = value;
-    input.style.display = "block";
-    input.style.boxSizing = "border-box";
-    input.style.width = "100%";
-    input.style.marginTop = "3px";
-    return input;
+  function messageDialog(title, message) {
+    const dialog = app.dialogs.add({ name: title, canCancel: false });
+    try { addLines(dialog.dialogColumns.add(), message); dialog.show(); }
+    finally { try { dialog.destroy(); } catch (_) { /* no-op */ } }
   }
-  function checkbox(parent, text, checked) {
-    const label = element("label", undefined, parent);
-    label.style.display = "inline-flex";
-    label.style.alignItems = "center";
-    label.style.gap = "6px";
-    label.style.marginRight = "18px";
-    const input = element("input", undefined, label);
-    input.type = "checkbox";
-    input.checked = checked;
-    element("span", text, label);
-    return input;
+  function confirmDialog(title, message) {
+    const dialog = app.dialogs.add({ name: title, canCancel: true });
+    let ok = false;
+    try { addLines(dialog.dialogColumns.add(), message); ok = dialog.show() === true; }
+    finally { try { dialog.destroy(); } catch (_) { /* no-op */ } }
+    return ok;
   }
-  function button(parent, text, primary) {
-    const node = element("button", text, parent);
-    node.type = "button";
-    node.style.marginTop = "12px";
-    node.style.padding = "7px 16px";
-    if (primary) node.style.fontWeight = "bold";
-    return node;
-  }
-  function showDialog() {
-    const dialog = element("dialog");
-    dialog.style.width = "390px";
-    dialog.style.maxWidth = "90vw";
-    const panel = element("div", undefined, dialog);
-    panel.style.fontFamily = "sans-serif";
-    panel.style.padding = "8px";
-    element("h2", "DesignVault", panel).style.margin = "0 0 12px";
-    const api = field(panel, "DesignVault API", "url", "");
-    api.placeholder = "https://ihre-domain.tld/wp-json/designvault/v1";
-    const token = field(panel, "READ-Token", "password", "");
-    token.autocomplete = "off";
-    token.spellcheck = false;
-    const repoLabel = element("div", "Repository: not connected", panel);
-    repoLabel.style.marginTop = "10px";
-    const versionLabel = element("div", "Version: —", panel);
-    versionLabel.style.marginTop = "8px";
-    const connection = button(panel, "Verbinden", false);
-    connection.style.marginRight = "8px";
-    const rgb = checkbox(panel, "RGB importieren", true);
-    const cmyk = checkbox(panel, "CMYK importieren", true);
-    const status = element("div", "Token wird nur während dieses Skript-Durchlaufs gehalten.", panel);
-    status.style.fontSize = "11px";
-    status.style.marginTop = "10px";
-    status.style.minHeight = "16px";
-    const actions = element("div", undefined, panel);
-    actions.style.textAlign = "right";
-    const install = button(actions, "Installieren", true);
-    install.disabled = true;
-    const cancel = button(actions, "Abbrechen", false);
-    cancel.style.marginLeft = "8px";
+  async function showDialog() {
+    const dialog = app.dialogs.add({ name: "DesignVault", canCancel: true });
+    const column = dialog.dialogColumns.add();
+    column.staticTexts.add({ staticLabel: "DesignVault API" });
+    column.staticTexts.add({ staticLabel: "z. B. https://ihre-domain.tld/wp-json/designvault/v1" });
+    const apiBox = column.textEditboxes.add({ editContents: "", minWidth: 320 });
+    column.staticTexts.add({ staticLabel: "READ-Token" });
+    const tokenBox = column.textEditboxes.add({ editContents: "", minWidth: 320 });
+    const rgbBox = column.checkboxControls.add({ staticLabel: "RGB importieren", checkedState: true });
+    const cmykBox = column.checkboxControls.add({ staticLabel: "CMYK importieren", checkedState: true });
 
-    let repository = null;
+    let accepted = false;
+    let apiValue = "";
+    let tokenValue = "";
+    let wantRgb = true;
+    let wantCmyk = true;
+    try {
+      accepted = dialog.show() === true;
+      if (accepted) {
+        apiValue = String(apiBox.editContents || "");
+        tokenValue = String(tokenBox.editContents || "").trim();
+        wantRgb = rgbBox.checkedState === true;
+        wantCmyk = cmykBox.checkedState === true;
+      }
+    } finally { try { dialog.destroy(); } catch (_) { /* no-op */ } }
+    if (!accepted) return "cancel";
+
+    let root;
+    let repository;
     let latestVersion = 0;
-    let busy = false;
-    function setStatus(message, isError) {
-      status.textContent = message;
-      status.style.color = isError ? "#a12622" : "";
+    try {
+      root = normalizeApiRoot(apiValue);
+      if (!tokenValue) throw new Error("Bitte das READ-Token eingeben.");
+      const session = await apiGet(root + "/session", tokenValue);
+      repository = session.repository;
+      if (!repository || !repository.id) throw new Error("Das Token hat kein gültiges Repository zurückgegeben.");
+      const latest = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/latest", tokenValue);
+      latestVersion = (latest.version && Number(latest.version.version)) || 0;
+    } catch (error) {
+      messageDialog("DesignVault", userMessage(error));
+      return "error";
     }
-    function setBusy(value) {
-      busy = value;
-      connection.disabled = value;
-      install.disabled = value || !repository;
-      cancel.disabled = value;
-    }
-    function resetConnection() {
-      if (!repository || busy) return;
-      repository = null;
-      install.disabled = true;
-      repoLabel.textContent = "Repository: not connected";
-      versionLabel.textContent = "Version: —";
-      setStatus("API-Adresse oder Token geändert. Bitte erneut verbinden.", false);
-    }
-    api.addEventListener("input", resetConnection);
-    token.addEventListener("input", resetConnection);
-    connection.addEventListener("click", async function () {
-      if (busy) return;
-      setBusy(true);
-      try {
-        const root = normalizeApiRoot(api.value);
-        if (!token.value.trim()) throw new Error("Bitte das READ-Token eingeben.");
-        const session = await apiGet(root + "/session", token.value.trim());
-        repository = session.repository;
-        if (!repository || !repository.id) throw new Error("Das Token hat kein gültiges Repository zurückgegeben.");
-        const latest = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/latest", token.value.trim());
-        latestVersion = latest.version && Number(latest.version.version) || 0;
-        repoLabel.textContent = "Repository: " + (repository.name || repository.id);
-        versionLabel.textContent = "Aktuelle Version: " + latestVersion;
-        setStatus("Verbindung erfolgreich. Der aktuelle Versionsstand kann importiert werden.", false);
-      } catch (error) {
-        repository = null;
-        setStatus(userMessage(error), true);
-      } finally { setBusy(false); }
-    });
-    cancel.addEventListener("click", function () { dialog.close("cancel"); });
-    dialog.addEventListener("cancel", function () { dialog.close("cancel"); });
 
-    install.addEventListener("click", async function () {
-      if (busy || !repository) return;
-      setBusy(true);
-      try {
-        await installDesign({ apiRoot: normalizeApiRoot(api.value), token: token.value.trim(), repository: repository, rgb: rgb.checked, cmyk: cmyk.checked, setStatus: setStatus });
-        dialog.close("installed");
-      } catch (error) {
-        setStatus(userMessage(error), true);
-      } finally { setBusy(false); }
-    });
+    const summary = [
+      "Repository: " + (repository.name || repository.id),
+      "Aktuelle Version: " + latestVersion,
+      "RGB: " + (wantRgb ? "ja" : "nein") + "    CMYK: " + (wantCmyk ? "ja" : "nein"),
+      "",
+      "Jetzt importieren? Bestehende gleichnamige Farbfelder und",
+      "Absatzformate können dabei überschrieben werden."
+    ].join("\n");
+    if (!confirmDialog("DesignVault — Import bestätigen", summary)) return "cancel";
 
-    document.body.appendChild(dialog);
-    dialog.showModal();
-    return new Promise(function (resolve) {
-      dialog.addEventListener("close", function () {
-        dialog.remove();
-        resolve(dialog.returnValue);
-      }, { once: true });
-    });
+    const progress = [];
+    try {
+      await installDesign({
+        apiRoot: root,
+        token: tokenValue,
+        repository: repository,
+        rgb: wantRgb,
+        cmyk: wantCmyk,
+        log: progress,
+        setStatus: function (message) {
+          const text = String(message == null ? "" : message);
+          if (text) progress.push(text);
+          safeLog(text);
+        }
+      });
+    } catch (error) {
+      messageDialog("DesignVault", userMessage(error));
+      return "error";
+    }
+    return "installed";
   }
 
   function normalizeApiRoot(value) {
@@ -303,8 +260,8 @@
     if (missingFonts.length) parts.push("FontAssets fehlen: " + missingFonts.length);
     if (failed) parts.push("Einträge mit nicht unterstützten oder ungültigen Werten: " + failed);
     if (downloaded) parts.push("InDesign kann Document Fonts ggf. erst nach erneutem Öffnen des Dokuments laden.");
-    options.setStatus(parts.join(" · "), false);
-    await showResult(parts.join("\n"));
+    safeLog(parts.join(" · "));
+    await showResult(parts.join("\n"), options.log);
   }
 
   async function chooseDocumentFontsFolder(doc) {
@@ -642,19 +599,23 @@
     // Keep internal logs free of tokens, API bodies, exception details, and local paths.
     try { console.warn("[DesignVault] " + message); } catch (_) { /* no-op */ }
   }
-  async function showResult(message) {
-    const dialog = element("dialog");
-    const panel = element("div", undefined, dialog);
-    panel.style.fontFamily = "sans-serif";
-    panel.style.padding = "8px";
-    element("h3", "DesignVault-Import abgeschlossen", panel);
-    const text = element("pre", message, panel);
-    text.style.whiteSpace = "pre-wrap";
-    const close = button(panel, "Schließen", true);
-    close.addEventListener("click", function () { dialog.close(); });
-    document.body.appendChild(dialog);
-    dialog.showModal();
-    await new Promise(function (resolve) { dialog.addEventListener("close", function () { dialog.remove(); resolve(); }, { once: true }); });
+  async function showResult(summary, log) {
+    const lines = Array.isArray(log) ? log.filter(function (line) { return line; }) : [];
+    const dialog = app.dialogs.add({ name: "DesignVault-Import abgeschlossen", canCancel: false });
+    const column = dialog.dialogColumns.add();
+    addLines(column, summary);
+    let detailToggle = null;
+    if (lines.length) {
+      column.staticTexts.add({ staticLabel: " " });
+      detailToggle = column.checkboxControls.add({
+        staticLabel: "Detailprotokoll anzeigen (" + lines.length + " Schritte)",
+        checkedState: false
+      });
+    }
+    let wantDetails = false;
+    try { dialog.show(); wantDetails = detailToggle ? detailToggle.checkedState === true : false; }
+    finally { try { dialog.destroy(); } catch (_) { /* no-op */ } }
+    if (wantDetails) messageDialog("DesignVault — Detailprotokoll", lines.join("\n"));
   }
 
   try { await showDialog(); }

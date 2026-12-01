@@ -37,6 +37,14 @@ final class AdminPage {
 
     public static function render() {
         if (!current_user_can('manage_options')) { wp_die(esc_html__('You do not have permission to manage repositories.', 'designvault')); }
+        // Never let this page be served from a page cache or the browser's
+        // back/forward cache: a stale copy carries an expired wp_nonce, so the
+        // next edit fails check_admin_referer and throws the admin out ("Are you
+        // sure you want to do this?"), forcing a manual reload. no-store also
+        // keeps bfcache from restoring the page with an outdated nonce.
+        if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
+        nocache_headers();
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
         $notice = '';
         $error = '';
         $token_result = null;
