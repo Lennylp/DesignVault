@@ -370,7 +370,8 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
     const result = hexFromCmyk(values)
     if (!result) { setConversionErrors(current => ({ ...current, [color.id]: t('invalidCmyk') })); return }
     setConversionErrors(current => ({ ...current, [color.id]: '' }))
-    update(color.id, { hex: result })
+    const rgb = parseHex(result)
+    update(color.id, rgb ? { hex: result, rgb } : { hex: result })
   }
 
   return <div>
@@ -386,11 +387,11 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
             <label className="df">{t('name')}<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
           </div>
           <div className="conversion-row">
-            <label className="df">{t('hexLabel')}<input value={color.hex} disabled={!canWrite} placeholder="#a85f7d" onChange={e => { update(color.id, { hex: e.target.value }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>
+            <label className="df">{t('hexLabel')}<input value={color.hex} disabled={!canWrite} placeholder="#a85f7d" onChange={e => { const value = e.target.value; const rgb = parseHex(value); update(color.id, rgb ? { hex: value, rgb } : { hex: value }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>
             {canWrite && <button className="outline-button conversion-button" type="button" onClick={() => hexToCmyk(color)}>{t('hexToCmyk')}</button>}
           </div>
           <div className="component-row">
-            <div className="component-group"><span className="component-group-label">RGB</span>{(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => update(color.id, { rgb: rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v) })} /></label>)}</div>
+            <div className="component-group"><span className="component-group-label">RGB</span>{(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => { const nextRgb = rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v); update(color.id, { rgb: nextRgb, hex: hexFromRgb(nextRgb) }) }} /></label>)}</div>
           </div>
           <div className="cmyk-conversion-row">
             <div className="component-group"><span className="component-group-label">CMYK</span>{(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={cmyk[i]} disabled={!canWrite} onChange={e => { update(color.id, { cmyk: cmyk.map((v, j) => j === i ? clamp(Number(e.target.value), 100) : v) }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>)}</div>

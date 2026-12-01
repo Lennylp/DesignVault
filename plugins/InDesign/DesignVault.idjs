@@ -178,25 +178,9 @@
     const neededFonts = fontAssets;
     const missingFonts = Object.keys(neededFontIds).filter(function (fontId) { return !fontsById[fontId]; });
 
-    let downloaded = 0;
-    let alreadyPresent = 0;
-    if (neededFonts.length) {
-      if (!doc.saved || doc.isCloudDocument) throw new Error("Das Dokument muss lokal gespeichert sein, um Document Fonts zu verwenden.");
-      options.setStatus("Bitte den Ordner der gespeicherten INDD-Datei auswählen …", false);
-      const documentFonts = await chooseDocumentFontsFolder(doc);
-      for (let i = 0; i < neededFonts.length; i++) {
-        const asset = neededFonts[i];
-        const fileUrl = asset.file || asset.fileUrl;
-        if (!fileUrl || !/^https:\/\//i.test(fileUrl)) { missingFonts.push(asset.id); continue; }
-        options.setStatus("Schriftdateien werden geladen (" + (i + 1) + "/" + neededFonts.length + ") …", false);
-        const result = await downloadFont(asset, documentFonts, options.token, neededFonts);
-        if (result === "downloaded") downloaded++;
-        else if (result === "present") alreadyPresent++;
-        else missingFonts.push(asset.id);
-      }
-    }
-
-    // No InDesign document objects are changed until the Install button reaches this point.
+    // Colors and paragraph styles are applied first, so they succeed even when the
+    // document is not yet saved locally. Fonts need a saved document (their folder
+    // only exists then) and are therefore handled afterwards — see below.
     options.setStatus("Farben und Absatzformate werden angewendet …", false);
     let colorCount = 0;
     let styleCount = 0;
@@ -248,11 +232,38 @@
       } catch (_) { failed++; safeLog("Eigenschaften eines Absatzformats ausgelassen"); }
     });
 
+    // Font files are copied into the document's "Document Fonts" folder, which only
+    // exists once the document has been saved locally. An unsaved document still gets
+    // colors and styles; the fonts are skipped with a hint instead of aborting.
+    let downloaded = 0;
+    let alreadyPresent = 0;
+    let fontsSkippedUnsaved = false;
+    if (neededFonts.length) {
+      if (!doc.saved || doc.isCloudDocument) {
+        fontsSkippedUnsaved = true;
+        safeLog("Schriftdateien übersprungen: Dokument nicht lokal gespeichert");
+      } else {
+        options.setStatus("Bitte den Ordner der gespeicherten INDD-Datei auswählen …", false);
+        const documentFonts = await chooseDocumentFontsFolder(doc);
+        for (let i = 0; i < neededFonts.length; i++) {
+          const asset = neededFonts[i];
+          const fileUrl = asset.file || asset.fileUrl;
+          if (!fileUrl || !/^https:\/\//i.test(fileUrl)) { missingFonts.push(asset.id); continue; }
+          options.setStatus("Schriftdateien werden geladen (" + (i + 1) + "/" + neededFonts.length + ") …", false);
+          const result = await downloadFont(asset, documentFonts, options.token, neededFonts);
+          if (result === "downloaded") downloaded++;
+          else if (result === "present") alreadyPresent++;
+          else missingFonts.push(asset.id);
+        }
+      }
+    }
+
     const parts = ["Farbfelder: " + colorCount, "Absatzformate: " + styleCount, "Schriftdateien gespeichert: " + downloaded];
     if (alreadyPresent) parts.push("bereits vorhanden: " + alreadyPresent);
     if (invalidColors) parts.push("ungültige/fehlende Farbwerte: " + invalidColors);
     if (missingFonts.length) parts.push("FontAssets fehlen: " + missingFonts.length);
     if (failed) parts.push("Einträge mit nicht unterstützten oder ungültigen Werten: " + failed);
+    if (fontsSkippedUnsaved) parts.push("Schriftdateien übersprungen – Dokument lokal speichern und erneut importieren, um Document Fonts zu laden.");
     if (downloaded) parts.push("InDesign kann Document Fonts ggf. erst nach erneutem Öffnen des Dokuments laden.");
     safeLog(parts.join(" · "));
     await showResult(parts.join("\n"), options.log);
@@ -342,8 +353,9 @@
   }
 
   function importColor(doc, object, useRgb, useCmyk) {
-    const hex = parseHex(object.rgb || object.value);
-    const rgbValue = hex || parseRgb(object.rgb || object.value);
+    // hex is the authoritative RGB representation in the DesignVault snapshot; fall
+    // back to an rgb array or a legacy value only when hex is missing.
+    const rgbValue = parseHex(object.hex) || parseRgb(object.rgb) || parseHex(object.value) || parseRgb(object.value);
     const cmykValue = parseCmyk(object.cmyk);
     const hasRgb = useRgb && rgbValue;
     const hasCmyk = useCmyk && cmykValue;
