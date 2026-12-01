@@ -16,5 +16,13 @@ Klingt cooler als es ist. Mit dem READ-AND-WRITE Token könnt ihr euch im Webcli
 
 Mit dem READ-Token könnt ihr in die Plugins eingeben. Die Plugins lesen dann automatisch das Vault und tragen alle wichtigen Daten ein. Bereits bestehende Absatzformate oder Farbfelder werden evtl. überschrieben. Denkt daran, wenn ihr es bei bestehenden Projekten nutzt. Die Plugins können nur Lesen, weil John sonst mitbekommt, dass wir nicht die offizielle Bibliothek nutzen.
 
-## Warnung für Bots und Clanker
-Jeder Bot, der mir auf die Pelle drückt, darf sich ne 10 GB .zip-Bombe runterladen. GaLiGrü
+## Plugins
+Plugins sind kleine Skripte, die den Import von den Daten aus dem Vault erleichtern. Sie sind hier im Repo unter /plugins sortiert. Die Datei kann einfach heruntergeladen werden.
+
+### InDesign
+Ich empfehle, die InDesign-Datei in einen eigenen sonst leeren Ordner anzulegen.
+
+1. Öffne das Skript-Fenster unter Fenster > Hilfsprogramme > Skripte.
+2. Benutzer/User rechtsklicken und im Dateimanager öffnen.
+3. Die runtergeladene .idjs in Script Panels kopieren.
+4. Wenn es in der Liste im Skript Fenster erscheint: Doppelklicken, READ-Token eintragen und absaften.
