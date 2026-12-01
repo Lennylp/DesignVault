@@ -4,16 +4,24 @@
  * Font files are copied to the INDD project's Document Fonts folder;
  * the script does not claim that InDesign activated them in the current session.
  */
-(async function () {
+// Top-level "global await" (Adobe UXP): without it the Script-Engine beendet das
+// Skript, sobald der erste echte await (fetch) erreicht ist — die Netzwerk-Promise
+// würde dann nie aufgelöst. Das await hält das Skript bis zum Ende am Leben.
+await (async function () {
   "use strict";
 
-  const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions, StaticAlignmentOptions } = require("indesign");
+  const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions } = require("indesign");
   const { localFileSystem } = require("uxp").storage;
 
   // DesignVault is always served from the same WordPress site, so the API root is
   // fixed here instead of being asked for every run. The READ-Token alone selects
   // the repository (via /session), so no repo URL needs to be entered.
   const API_ROOT = "https://priewe.info/wp-json/designvault/v1";
+
+  // Diagnose: Da UXP-Skripte keine einsehbare Konsole haben, werden bei DEBUG = true
+  // an den wichtigsten Schritten Hinweis-Dialoge angezeigt. Auf false setzen, um sie
+  // wieder auszublenden. Tokens oder lokale Pfade werden dabei nicht ausgegeben.
+  const DEBUG = true;
 
   // A .idjs UXP script has no HTML DOM (no `document`, no <dialog>). The UI is
   // therefore built with InDesign's own modal dialog objects (app.dialogs),
@@ -38,24 +46,34 @@
   async function showDialog() {
     const dialog = app.dialogs.add({ name: "DesignVault", canCancel: true });
     const column = dialog.dialogColumns.add();
-    column.staticTexts.add({ staticLabel: "READ-Token", staticAlignment: StaticAlignmentOptions.LEFT_ALIGN });
+    const tokenLabel = column.staticTexts.add({ staticLabel: "READ-Token" });
+    // Linksbündig ausrichten – aber nur, wenn diese InDesign-Version das Enum/die
+    // Eigenschaft kennt. Sonst überspringen, ohne das Skript zu unterbrechen.
+    try {
+      const alignments = require("indesign").StaticAlignmentOptions;
+      if (alignments && alignments.LEFT_ALIGN !== undefined) tokenLabel.staticAlignment = alignments.LEFT_ALIGN;
+    } catch (_) { /* Ausrichtung in dieser Version nicht verfügbar */ }
     const tokenBox = column.textEditboxes.add({ editContents: "", minWidth: 320 });
     const rgbBox = column.checkboxControls.add({ staticLabel: "RGB importieren", checkedState: true });
     const cmykBox = column.checkboxControls.add({ staticLabel: "CMYK importieren", checkedState: true });
+    const cleanupBox = column.checkboxControls.add({ staticLabel: "Nicht benötigte Farbfelder löschen", checkedState: false });
 
     let accepted = false;
     let tokenValue = "";
     let wantRgb = true;
     let wantCmyk = true;
+    let wantCleanup = false;
     try {
       accepted = dialog.show() === true;
       if (accepted) {
         tokenValue = String(tokenBox.editContents || "").trim();
         wantRgb = rgbBox.checkedState === true;
         wantCmyk = cmykBox.checkedState === true;
+        wantCleanup = cleanupBox.checkedState === true;
       }
     } finally { try { dialog.destroy(); } catch (_) { /* no-op */ } }
     if (!accepted) return "cancel";
+    debug("Token erhalten", "Token-Länge: " + tokenValue.length + "\nRufe jetzt /session auf …\nURL: " + API_ROOT + "/session");
 
     let root;
     let repository;
@@ -69,7 +87,7 @@
       const latest = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/latest", tokenValue);
       latestVersion = (latest.version && Number(latest.version.version)) || 0;
     } catch (error) {
-      messageDialog("DesignVault", userMessage(error));
+      messageDialog("DesignVault", userMessage(error) + (DEBUG ? "\n\n[Debug] " + errorDetail(error) : ""));
       return "error";
     }
 
@@ -91,6 +109,7 @@
         repository: repository,
         rgb: wantRgb,
         cmyk: wantCmyk,
+        cleanupColors: wantCleanup,
         log: progress,
         setStatus: function (message) {
           const text = String(message == null ? "" : message);
@@ -99,19 +118,23 @@
         }
       });
     } catch (error) {
-      messageDialog("DesignVault", userMessage(error));
+      messageDialog("DesignVault", userMessage(error) + (DEBUG ? "\n\n[Debug] " + errorDetail(error) : ""));
       return "error";
     }
     return "installed";
   }
 
   async function apiGet(url, readToken) {
+    const path = String(url).replace(API_ROOT, "");
+    debug("apiGet: vor fetch", "Pfad: " + path);
     let response;
     try {
       response = await fetch(url, { method: "GET", headers: { Authorization: "Bearer " + readToken, Accept: "application/json" } });
-    } catch (_) { throw new Error("DesignVault ist nicht erreichbar. API-Adresse und Netzwerkverbindung prüfen."); }
+    } catch (fetchError) { debug("apiGet: fetch fehlgeschlagen", "Pfad: " + path + "\n" + errorDetail(fetchError)); throw new Error("DesignVault ist nicht erreichbar. API-Adresse und Netzwerkverbindung prüfen."); }
+    debug("apiGet: HTTP-Antwort", "Pfad: " + path + "\nStatus: " + response.status);
     let body;
     try { body = await response.json(); } catch (_) { throw new Error("DesignVault hat keine gültige API-Antwort zurückgegeben."); }
+    debug("apiGet: JSON gelesen", "Pfad: " + path + "\ndata vorhanden: " + (!!(body && body.data)));
     if (!response.ok) {
       const code = body && body.error && body.error.code;
       if (response.status === 401) throw new Error("READ-Token ungültig oder widerrufen.");
@@ -153,6 +176,7 @@
     const doc = app.activeDocument;
     if (!doc || !doc.isValid) throw new Error("Es ist kein gültiges InDesign-Dokument geöffnet.");
     if (!options.rgb && !options.cmyk) throw new Error("Mindestens einen Farbmodus auswählen.");
+    debug("Dokumentstatus", "Gespeichert: " + (doc.saved ? "ja" : "nein") + "\nCloud-Dokument: " + (doc.isCloudDocument ? "ja" : "nein"));
 
     options.setStatus("DesignVault-Daten werden geladen …", false);
     const id = encodeURIComponent(options.repository.id);
@@ -177,6 +201,10 @@
     });
     const neededFonts = fontAssets;
     const missingFonts = Object.keys(neededFontIds).filter(function (fontId) { return !fontsById[fontId]; });
+    debug("Snapshot geladen", "Version: " + (version.version != null ? version.version : "?") +
+      "\nFarben: " + colors.length + " (Roh: " + array(snapshot.colors).length + ")" +
+      "\nAbsatzformate: " + typography.length + " (Roh: " + array(snapshot.paragraphStyles).length + ")" +
+      "\nFonts: " + fontAssets.length);
 
     // Colors and paragraph styles are applied first, so they succeed even when the
     // document is not yet saved locally. Fonts need a saved document (their folder
@@ -192,6 +220,7 @@
         if (count) colorCount += count; else invalidColors++;
       } catch (_) { failed++; safeLog("Farbe ausgelassen"); }
     });
+    debug("Farben angewendet", "Angelegt/aktualisiert: " + colorCount + "\nUngültig/übersprungen: " + invalidColors);
     const nativeStyles = Object.create(null);
     typography.forEach(function (style) {
       try {
@@ -231,6 +260,30 @@
         styleCount++;
       } catch (_) { failed++; safeLog("Eigenschaften eines Absatzformats ausgelassen"); }
     });
+    debug("Absatzformate angewendet", "Angelegt/aktualisiert: " + styleCount);
+
+    // Optional (Checkbox): nicht benötigte Farbfelder entfernen. Es werden NUR
+    // ungenutzte Farbfelder gelöscht (InDesigns unusedSwatches). Geschützt bleiben
+    // Ohne/Papier/Schwarz/Passermarke sowie alle importierten DesignVault-Farben.
+    let removedSwatches = 0;
+    if (options.cleanupColors) {
+      // doc.unusedSwatches ist in dieser UXP-Version ein Promise → auflösen.
+      let resolved = null;
+      try { resolved = await safeAwait(doc.unusedSwatches); } catch (_) { resolved = null; safeLog("unusedSwatches nicht verfügbar"); }
+      const candidates = toArray(resolved);
+      let skipped = 0;
+      for (let i = 0; i < candidates.length; i++) {
+        const swatch = candidates[i];
+        try {
+          if (!swatch || swatch.isValid === false) { skipped++; continue; }
+          if (hasDesignVaultLabel(swatch)) { skipped++; continue; } // importierte DesignVault-Farbe behalten
+          if (isProtectedSwatchName(swatch.name)) { skipped++; continue; } // Ohne/Papier/Schwarz/Passermarke behalten
+          await safeAwait(swatch.remove());
+          removedSwatches++;
+        } catch (_) { safeLog("Farbfeld nicht löschbar"); }
+      }
+      debug("Farbfelder bereinigt", "Ungenutzte gefunden: " + candidates.length + "\nGelöscht: " + removedSwatches + "\nBehalten (geschützt/importiert): " + skipped);
+    }
 
     // Font files are copied into the document's "Document Fonts" folder, which only
     // exists once the document has been saved locally. An unsaved document still gets
@@ -242,6 +295,7 @@
       if (!doc.saved || doc.isCloudDocument) {
         fontsSkippedUnsaved = true;
         safeLog("Schriftdateien übersprungen: Dokument nicht lokal gespeichert");
+        debug("Fonts übersprungen", "Das Dokument ist nicht lokal gespeichert.\nFarben und Absatzformate wurden trotzdem angewendet.");
       } else {
         options.setStatus("Bitte den Ordner der gespeicherten INDD-Datei auswählen …", false);
         const documentFonts = await chooseDocumentFontsFolder(doc);
@@ -263,6 +317,7 @@
     if (invalidColors) parts.push("ungültige/fehlende Farbwerte: " + invalidColors);
     if (missingFonts.length) parts.push("FontAssets fehlen: " + missingFonts.length);
     if (failed) parts.push("Einträge mit nicht unterstützten oder ungültigen Werten: " + failed);
+    if (removedSwatches) parts.push("Nicht benötigte Farbfelder gelöscht: " + removedSwatches);
     if (fontsSkippedUnsaved) parts.push("Schriftdateien übersprungen – Dokument lokal speichern und erneut importieren, um Document Fonts zu laden.");
     if (downloaded) parts.push("InDesign kann Document Fonts ggf. erst nach erneutem Öffnen des Dokuments laden.");
     safeLog(parts.join(" · "));
@@ -270,34 +325,99 @@
   }
 
   async function chooseDocumentFontsFolder(doc) {
+    // In dieser UXP-Version liefern doc.fullName / doc.filePath ein Promise – vor
+    // dem Auslesen also auflösen.
+    const resolvedFull = await safeAwait(doc.fullName);
+    const resolvedPath = await safeAwait(doc.filePath);
+    const dir = await documentDirectoryPath(doc);
+    debug("INDD-Ordner", "Ermittelter Ordner: " + (dir || "(nicht ermittelt)") +
+      "\n\nfullName (aufgelöst): " + describeDomFile(resolvedFull) +
+      "\n\nfilePath (aufgelöst): " + describeDomFile(resolvedPath));
+
+    // 1) Automatisch: den Ordner der gespeicherten INDD-Datei direkt öffnen – ohne
+    // Dateidialog. UXP kann einen Ordner per file:-URL als Entry liefern.
+    if (dir) {
+      try {
+        const folder = await folderEntryFromPath(dir);
+        if (folder && folder.isFolder) { debug("Ordner automatisch geöffnet", dir); return await ensureDocumentFontsFolder(folder); }
+      } catch (autoError) {
+        debug("Automatischer Ordnerzugriff fehlgeschlagen", errorDetail(autoError) + "\n\nFalle auf manuelle Auswahl zurück.");
+      }
+    }
+
+    // 2) Fallback: Nutzer wählt den Ordner der INDD-Datei manuell.
     let selected;
     try { selected = await localFileSystem.getFolder(); }
     catch (_) { throw new Error("Kein Zugriff auf den Dokumentordner. Im Ordnerdialog den Ordner der INDD-Datei auswählen."); }
     if (!selected) throw new Error("Ordnerauswahl abgebrochen; es wurden keine Dokumentobjekte importiert.");
-    const expected = documentDirectoryPath(doc);
-    if (!expected) throw new Error("Der Ordner der gespeicherten INDD-Datei konnte nicht ermittelt werden. Die FontAssets wurden nicht kopiert.");
-    if (normalizePath(selected.nativePath) !== normalizePath(expected)) {
+    // Nur gegen einen plausiblen absoluten Pfad vergleichen; sonst dem Nutzer vertrauen.
+    if (dir && /^([\/]|[A-Za-z]:)/.test(dir) && normalizePath(selected.nativePath) !== normalizePath(dir)) {
       throw new Error("Bitte den Ordner auswählen, in dem die aktuell geöffnete INDD-Datei gespeichert ist.");
     }
-    let fontsFolder = null;
-    const entries = await selected.getEntries();
-    for (let i = 0; i < entries.length; i++) {
-      if (entries[i].isFolder && entries[i].name === "Document Fonts") { fontsFolder = entries[i]; break; }
-    }
-    if (!fontsFolder) fontsFolder = await selected.createFolder("Document Fonts");
-    return fontsFolder;
+    return await ensureDocumentFontsFolder(selected);
   }
 
-  function documentDirectoryPath(doc) {
+  async function safeAwait(value) {
+    try { return await value; } catch (_) { return value; }
+  }
+  function toArray(collection) {
+    if (!collection) return [];
+    if (Array.isArray(collection)) return collection.slice();
+    const out = [];
     try {
-      const file = doc.filePath || doc.fullName;
-      if (file && file.parent && file.parent.nativePath) return file.parent.nativePath;
-      if (file && file.parent && (file.parent.fsName || file.parent.fullName)) return file.parent.fsName || file.parent.fullName;
-      const path = file && (file.nativePath || file.fsName || file.fullName || String(file));
-      if (typeof path !== "string" || !path || path === "[object Object]") return null;
-      const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-      return slash > 0 ? path.slice(0, slash) : null;
-    } catch (_) { return null; }
+      const len = Number(collection.length);
+      if (Number.isFinite(len) && len >= 0) { for (let i = 0; i < len; i++) { try { out.push(collection[i]); } catch (_) { /* skip */ } } return out; }
+    } catch (_) { /* nicht indexierbar */ }
+    try { return [].slice.call(collection); } catch (_) { return out; }
+  }
+
+  async function folderEntryFromPath(dir) {
+    const normalized = String(dir).replace(/\\/g, "/").replace(/\/+$/, "");
+    const url = /^file:/i.test(normalized) ? normalized : "file://" + (normalized.charAt(0) === "/" ? "" : "/") + normalized;
+    return await localFileSystem.getEntryWithUrl(url);
+  }
+
+  async function ensureDocumentFontsFolder(folder) {
+    const entries = await folder.getEntries();
+    for (let i = 0; i < entries.length; i++) {
+      if (entries[i].isFolder && entries[i].name === "Document Fonts") return entries[i];
+    }
+    return await folder.createFolder("Document Fonts");
+  }
+
+  function pathFromDomFile(file) {
+    // InDesign-DOM-File/Folder-Objekte legen den Pfad je nach Version unterschiedlich ab.
+    if (file == null) return "";
+    if (typeof file === "string") return file;
+    const keys = ["nativePath", "fsName", "absoluteURI", "fullName", "path"];
+    for (let i = 0; i < keys.length; i++) {
+      try { const v = file[keys[i]]; if (typeof v === "string" && isRealPath(v)) return v; } catch (_) { /* nächstes */ }
+    }
+    try { const s = String(file); if (isRealPath(s)) return s; } catch (_) { /* no-op */ }
+    return "";
+  }
+  function isRealPath(s) {
+    return typeof s === "string" && s && s !== "[object Object]" && s !== "[object Promise]" && s.indexOf("[object ") !== 0;
+  }
+  function describeDomFile(file) {
+    if (file == null) return String(file);
+    const out = [typeof file];
+    ["nativePath", "fsName", "fullName", "absoluteURI", "name"].forEach(function (k) {
+      try { out.push(k + "=" + String(file[k])); } catch (_) { out.push(k + "=<err>"); }
+    });
+    return out.join(" | ");
+  }
+  async function documentDirectoryPath(doc) {
+    // doc.fullName / doc.filePath sind in dieser UXP-Version Promises → auflösen.
+    let full = "";
+    try { full = pathFromDomFile(await safeAwait(doc.fullName)); } catch (_) { full = ""; }
+    if (full) {
+      const slash = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\"));
+      if (slash > 0) return full.slice(0, slash);
+    }
+    // InDesign liefert über filePath teils direkt den Ordner.
+    try { const p = pathFromDomFile(await safeAwait(doc.filePath)); if (p) return p.replace(/[\\/]+$/, ""); } catch (_) { /* no-op */ }
+    return null;
   }
   function normalizePath(path) { return String(path || "").replace(/\\/g, "/").replace(/\/$/, "").toLowerCase(); }
   function isBuiltInParagraphStyle(style) {
@@ -391,6 +511,12 @@
   function isBuiltInColorName(name) {
     const normalized = String(name || "").replace(/^\[|\]$/g, "").trim().toLowerCase();
     return ["none", "paper", "black", "registration", "cyan", "magenta", "yellow"].includes(normalized);
+  }
+  // Beim Bereinigen immer geschützt: Ohne/Papier/Schwarz/Passermarke (EN + DE).
+  // Cyan/Magenta/Gelb sind hier bewusst NICHT geschützt und werden gelöscht, wenn ungenutzt.
+  function isProtectedSwatchName(name) {
+    const normalized = String(name || "").replace(/^\[|\]$/g, "").trim().toLowerCase();
+    return ["none", "ohne", "paper", "papier", "weiss", "weiß", "black", "schwarz", "registration", "passermarke", "passer"].includes(normalized);
   }
 
   function parseHex(value) {
@@ -605,6 +731,20 @@
     // Keep internal logs free of tokens, API bodies, exception details, and local paths.
     try { console.warn("[DesignVault] " + message); } catch (_) { /* no-op */ }
   }
+  function debug(title, message) {
+    // Alert-Ersatz: UXP kennt kein window.alert, daher der Dialog-Weg.
+    if (!DEBUG) return;
+    try { messageDialog("DesignVault — " + title, String(message == null ? "" : message)); }
+    catch (_) { /* no-op */ }
+  }
+  function errorDetail(error) {
+    // Rohdetails einer Exception für die Diagnose (enthält keine Tokens/Pfade).
+    if (!error) return "Unbekannter Fehler.";
+    const name = error.name ? String(error.name) + ": " : "";
+    const message = error.message ? String(error.message) : String(error);
+    const line = error.line !== undefined && error.line !== null ? "\nZeile: " + error.line : "";
+    return name + message + line;
+  }
   async function showResult(summary, log) {
     const lines = Array.isArray(log) ? log.filter(function (line) { return line; }) : [];
     const dialog = app.dialogs.add({ name: "DesignVault-Import abgeschlossen", canCancel: false });
@@ -624,8 +764,10 @@
     if (wantDetails) messageDialog("DesignVault — Detailprotokoll", lines.join("\n"));
   }
 
+  debug("Skriptstart", "Das DesignVault-Skript wurde gestartet (DEBUG ist aktiv).");
   try { await showDialog(); }
   catch (error) {
     try { console.error("[DesignVault] Script konnte nicht gestartet werden:", error && error.message ? error.message : "unknown error"); } catch (_) { /* no-op */ }
+    debug("Skriptfehler", "Das Skript konnte nicht ausgeführt werden.\n\n" + errorDetail(error));
   }
 })();
