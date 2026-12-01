@@ -7,8 +7,13 @@
 (async function () {
   "use strict";
 
-  const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions } = require("indesign");
+  const { app, ColorModel, ColorSpace, Justification, Capitalization, CharacterAlignment, Leading, ListType, ListAlignment, RuleWidth, StartParagraph, ParagraphDirectionOptions, ParagraphJustificationOptions, StaticAlignmentOptions } = require("indesign");
   const { localFileSystem } = require("uxp").storage;
+
+  // DesignVault is always served from the same WordPress site, so the API root is
+  // fixed here instead of being asked for every run. The READ-Token alone selects
+  // the repository (via /session), so no repo URL needs to be entered.
+  const API_ROOT = "https://priewe.info/wp-json/designvault/v1";
 
   // A .idjs UXP script has no HTML DOM (no `document`, no <dialog>). The UI is
   // therefore built with InDesign's own modal dialog objects (app.dialogs),
@@ -33,23 +38,18 @@
   async function showDialog() {
     const dialog = app.dialogs.add({ name: "DesignVault", canCancel: true });
     const column = dialog.dialogColumns.add();
-    column.staticTexts.add({ staticLabel: "DesignVault API" });
-    column.staticTexts.add({ staticLabel: "z. B. https://ihre-domain.tld/wp-json/designvault/v1" });
-    const apiBox = column.textEditboxes.add({ editContents: "", minWidth: 320 });
-    column.staticTexts.add({ staticLabel: "READ-Token" });
+    column.staticTexts.add({ staticLabel: "READ-Token", staticAlignment: StaticAlignmentOptions.LEFT_ALIGN });
     const tokenBox = column.textEditboxes.add({ editContents: "", minWidth: 320 });
     const rgbBox = column.checkboxControls.add({ staticLabel: "RGB importieren", checkedState: true });
     const cmykBox = column.checkboxControls.add({ staticLabel: "CMYK importieren", checkedState: true });
 
     let accepted = false;
-    let apiValue = "";
     let tokenValue = "";
     let wantRgb = true;
     let wantCmyk = true;
     try {
       accepted = dialog.show() === true;
       if (accepted) {
-        apiValue = String(apiBox.editContents || "");
         tokenValue = String(tokenBox.editContents || "").trim();
         wantRgb = rgbBox.checkedState === true;
         wantCmyk = cmykBox.checkedState === true;
@@ -61,7 +61,7 @@
     let repository;
     let latestVersion = 0;
     try {
-      root = normalizeApiRoot(apiValue);
+      root = API_ROOT;
       if (!tokenValue) throw new Error("Bitte das READ-Token eingeben.");
       const session = await apiGet(root + "/session", tokenValue);
       repository = session.repository;
@@ -103,12 +103,6 @@
       return "error";
     }
     return "installed";
-  }
-
-  function normalizeApiRoot(value) {
-    const root = String(value || "").trim().replace(/\/+$/, "");
-    if (!/^https:\/\//i.test(root)) throw new Error("Bitte eine HTTPS-Adresse für die DesignVault-API eingeben.");
-    return root;
   }
 
   async function apiGet(url, readToken) {
