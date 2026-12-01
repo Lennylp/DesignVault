@@ -35,21 +35,6 @@ final class RepositoryStore {
         return $ok ? $this->get_repository($id) : false;
     }
 
-    /**
-     * Legacy design objects from the pre-linear branch model ('main' branch),
-     * used once to seed the initial version. Returns an empty array for new
-     * repositories or when no legacy row exists.
-     */
-    public function legacy_objects($repository_id) {
-        $table = $this->branches;
-        $exists = $this->db->get_var($this->db->prepare('SHOW TABLES LIKE %s', $table));
-        if (!$exists) { return array(); }
-        $row = $this->db->get_row($this->db->prepare("SELECT objects FROM {$table} WHERE repository_id = %s AND name = 'main' LIMIT 1", $repository_id), ARRAY_A);
-        if (!$row) { return array(); }
-        $objects = json_decode($row['objects'], true);
-        return is_array($objects) ? $objects : array();
-    }
-
     public function get_repository($id) {
         return $this->db->get_row($this->db->prepare("SELECT id, slug, name, description, owner_id, created_at, archived_at FROM {$this->repositories} WHERE id = %s OR slug = %s LIMIT 1", $id, $id), ARRAY_A);
     }
@@ -76,6 +61,7 @@ final class RepositoryStore {
 
     public function delete_repository($id) {
         if (!$this->get_repository($id)) { return false; }
+        $media_ids = get_posts(array('post_type'=>'attachment','post_status'=>'inherit','posts_per_page'=>-1,'fields'=>'ids','meta_key'=>'_designvault_repository_id','meta_value'=>$id));
         $this->db->query('START TRANSACTION');
         $this->db->delete($this->versions, array('repository_id' => $id), array('%s'));
         $this->db->delete($this->branches, array('repository_id' => $id), array('%s'));
@@ -86,11 +72,14 @@ final class RepositoryStore {
             return false;
         }
         $this->db->query('COMMIT');
+        foreach ($media_ids as $media_id) {
+            if ((string)get_post_meta($media_id, '_designvault_repository_id', true) === (string)$id) { wp_delete_attachment((int)$media_id, true); }
+        }
         return true;
     }
 
     public function get_tokens($repository_id) {
-        return $this->db->get_results($this->db->prepare("SELECT id, name, permission, created_at FROM {$this->tokens} WHERE repository_id = %s AND revoked_at IS NULL ORDER BY created_at DESC", $repository_id), ARRAY_A) ?: array();
+        return $this->db->get_results($this->db->prepare("SELECT id, name, permission, created_at, (token_ciphertext IS NOT NULL AND token_ciphertext <> '') AS has_secret FROM {$this->tokens} WHERE repository_id = %s AND revoked_at IS NULL ORDER BY created_at DESC", $repository_id), ARRAY_A) ?: array();
     }
 
     public function get_repository_for_token($token) {
@@ -107,12 +96,23 @@ final class RepositoryStore {
 
     public function create_token($repository_id, $name, $permission) {
         $token = 'dv_' . bin2hex(random_bytes(32));
+        $ciphertext = \DesignVault\Versioning\TokenSecret::encrypt($token, wp_salt('auth'));
+        if ($ciphertext === false) { return false; }
         $ok = $this->db->insert($this->tokens, array(
             'repository_id' => $repository_id, 'name' => $name,
-            'token_hash' => hash('sha256', $token), 'permission' => $permission,
+            'token_hash' => hash('sha256', $token), 'token_ciphertext' => $ciphertext, 'permission' => $permission,
             'created_at' => current_time('mysql', true), 'revoked_at' => null,
-        ), array('%s', '%s', '%s', '%s', '%s', '%s'));
+        ), array('%s', '%s', '%s', '%s', '%s', '%s', '%s'));
         return $ok ? array('id' => (int) $this->db->insert_id, 'token' => $token) : false;
+    }
+
+    public function get_token_secret($repository_id, $token_id) {
+        $ciphertext = $this->db->get_var($this->db->prepare(
+            "SELECT token_ciphertext FROM {$this->tokens} WHERE repository_id = %s AND id = %d AND revoked_at IS NULL",
+            $repository_id, (int) $token_id
+        ));
+        if (!is_string($ciphertext) || $ciphertext === '') { return false; }
+        return \DesignVault\Versioning\TokenSecret::decrypt($ciphertext, wp_salt('auth'));
     }
 
     public function revoke_token($repository_id, $token_id) {

@@ -21,6 +21,6 @@ final class RepositoryService {
     public function token($id, $name, $permission) { return $this->store->create_token($id, $name, $permission); }
     public function revoke_token($id, $token_id) { return $this->store->revoke_token($id, $token_id); }
     public function tokens($id) { return $this->store->get_tokens($id); }
+    public function token_secret($id, $token_id) { return $this->store->get_token_secret($id, $token_id); }
     public function authenticate($token, $id) { return $this->store->authenticate($token, $id); }
-    public function legacy_objects($id) { return $this->store->legacy_objects($id); }
 }

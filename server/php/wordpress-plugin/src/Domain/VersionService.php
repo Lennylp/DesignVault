@@ -2,7 +2,6 @@
 namespace DesignVault\Domain;
 
 use DesignVault\Infrastructure\VersionStore;
-use DesignVault\Versioning\Ids;
 use DesignVault\Versioning\SnapshotDiff;
 use DesignVault\Versioning\Validator;
 
@@ -75,13 +74,11 @@ final class VersionService {
     }
 
     /**
-     * Ensure a repository has an initial version, migrating legacy branch objects
-     * into the three-type model if present (spec §13). Idempotent.
+     * Ensure a repository has its initial empty version. Idempotent.
      */
-    public function ensureInitial($repository_id, $legacy_objects) {
+    public function ensureInitial($repository_id) {
         if ($this->versions->count($repository_id) > 0) { return; }
-        $system = self::fromLegacy(is_array($legacy_objects) ? $legacy_objects : array());
-        $this->versions->create($repository_id, $system, 'Initialer Stand', null);
+        $this->versions->create($repository_id, self::emptySystem(), 'Initialer Stand', null);
     }
 
     public static function emptySystem() {
@@ -97,58 +94,4 @@ final class VersionService {
         );
     }
 
-    /** Map legacy generic {type,...} objects onto the three-type model. */
-    public static function fromLegacy($objects) {
-        $system = self::emptySystem();
-        foreach ($objects as $object) {
-            if (!is_array($object)) { continue; }
-            $type = strtolower((string) ($object['type'] ?? ''));
-            $name = (string) ($object['name'] ?? '');
-            if ($type === 'color') {
-                $cmyk = array();
-                if (isset($object['cmyk']) && is_array($object['cmyk'])) {
-                    $c = $object['cmyk'];
-                    $cmyk = isset($c['c']) ? array((int) $c['c'], (int) $c['m'], (int) $c['y'], (int) $c['k']) : array_values(array_map('intval', $c));
-                }
-                $system['colors'][] = array(
-                    'id' => (string) ($object['id'] ?? Ids::color($name)),
-                    'name' => $name,
-                    'rgb' => self::hexToRgb((string) ($object['value'] ?? '')),
-                    'cmyk' => $cmyk,
-                    'pantone' => (string) ($object['pantone'] ?? ''),
-                    'ral' => (string) ($object['ral'] ?? ''),
-                );
-            } elseif ($type === 'fontasset' || $type === 'asset' || $type === 'font') {
-                $family = (string) ($object['familyName'] ?? ($object['family'] ?? $name));
-                $style = (string) ($object['style'] ?? 'Regular');
-                $system['fonts'][] = array(
-                    'id' => (string) ($object['id'] ?? Ids::font($family, $style)),
-                    'family' => $family,
-                    'style' => $style,
-                    'postscriptName' => (string) ($object['postscriptName'] ?? ''),
-                    'file' => (string) ($object['fileUrl'] ?? ($object['file'] ?? ($object['fileName'] ?? ''))),
-                );
-            } elseif ($type === 'typography') {
-                $system['paragraphStyles'][] = array(
-                    'id' => (string) ($object['id'] ?? Ids::paragraphStyle($name)),
-                    'name' => $name,
-                    'fontId' => isset($object['fontId']) ? (string) $object['fontId'] : (string) ($object['fontAssetId'] ?? ''),
-                    'pointSize' => isset($object['pointSize']) ? $object['pointSize'] : null,
-                    'leading' => isset($object['leading']) ? $object['leading'] : null,
-                    'colorId' => (string) ($object['colorId'] ?? ''),
-                    'basedOnId' => isset($object['basedOnId']) ? $object['basedOnId'] : ($object['basedOn'] ?? null),
-                    'nextStyleId' => isset($object['nextStyleId']) ? $object['nextStyleId'] : ($object['nextStyle'] ?? null),
-                );
-            }
-        }
-        return $system;
-    }
-
-    /** Parse a legacy hex string into an [r,g,b] array (migration only), or []. */
-    private static function hexToRgb($value) {
-        if (!preg_match('/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim((string) $value), $m)) { return array(); }
-        $hex = $m[1];
-        if (strlen($hex) === 3) { $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2]; }
-        return array(hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
-    }
 }

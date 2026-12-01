@@ -9,51 +9,53 @@ export interface Repository {
 }
 
 export type Permission = 'read' | 'write'
+export type PropertyValue = string | number | boolean | number[] | string[] | null
+export type Properties = Record<string, PropertyValue | undefined>
 
-/* --- Linear versioning model (spec §3) --- */
-
-/**
- * A corporate-design color. RGB, CMYK, Pantone and RAL are all maintained by
- * hand and never auto-converted — integrations pick the representation they need.
- * Unset representations are an empty array ([]) or empty string.
- */
-export interface Color {
+export interface DesignObject<T extends string, P extends Properties> {
   id: string
+  type: T
+  properties: P
+}
+
+export interface ColorProperties extends Properties {
   name: string
-  hex: string
-  rgb: number[]    // [r, g, b] 0–255
-  cmyk: number[]   // [c, m, y, k] 0–100
-  pantone: string
-  ral: string
+  hex?: string
+  cmyk?: number[]
+  pantone?: string
+  ral?: string
   notes?: string
 }
+export type Color = DesignObject<'color', ColorProperties>
 
-export interface Font {
-  id: string
+export interface FontProperties extends Properties {
   family: string
   style: string
-  postscriptName: string
+  postscriptName?: string
   file: string
+  storageRef?: string
 }
+export type Font = DesignObject<'font', FontProperties>
 
-export interface ParagraphStyle {
-  id: string
+export interface ParagraphStyleProperties extends Properties {
   name: string
-  fontId: string
-  pointSize: number
-  leading: number
-  colorId: string
-  basedOnId: string | null
-  nextStyleId: string | null
+  fontId?: string
+  pointSize?: number
+  leading?: number | 'auto'
+  colorId?: string
+  basedOnId?: string | null
+  nextStyleId?: string | null
 }
+export type ParagraphStyle = DesignObject<'paragraphStyle', ParagraphStyleProperties>
 
-export interface Resource {
-  id: string
+export interface ResourceProperties extends Properties {
   name: string
-  type: 'link' | 'image'
+  type?: 'link' | 'image'
   url: string
-  description: string
+  description?: string
+  storageRef?: string
 }
+export type Resource = DesignObject<'resource', ResourceProperties>
 
 export interface DesignSystem {
   colors: Color[]

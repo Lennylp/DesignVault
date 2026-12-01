@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowUpRight, Check, Download, ExternalLink, Moon, Plus, RotateCcw, Sun, Trash2, Upload, X } from 'lucide-react'
-import { ApiError, compareVersions, getLatest, getVersion, getVersions, openSession, restoreVersion, saveVersion, uploadFontFile } from './api/client'
+import { ArrowUpRight, Check, Download, ExternalLink, Moon, Plus, RotateCcw, Sun, Trash2, Upload, X, FileInput } from 'lucide-react'
+import { ApiError, compareVersions, getLatest, getVersion, getVersions, listVaultMedia, openSession, restoreVersion, saveVersion, uploadFontFile, uploadVaultResource, type DesignVaultMedia } from './api/client'
 import type { Color, DesignSystem, Font, ParagraphStyle, Permission, Repository, Resource, ValidationError, VersionMeta, VersionRecord } from './types'
 import { setLocale, t, type Language } from './i18n/messages'
+import { exportCss, exportJson, mergeImport, objectsOf, parseImport, vaultFilename, type ImportedObject } from './importExport'
 
-type Section = 'colors' | 'fonts' | 'paragraphStyles' | 'resources' | 'history'
+type Section = 'transfer' | 'colors' | 'fonts' | 'paragraphStyles' | 'resources' | 'history'
 type QuickEntry = { repositoryId: string; name: string; repositoryName: string; token: string; permission: Permission }
 
 const emptySystem = (): DesignSystem => ({ colors: [], fonts: [], paragraphStyles: [], resources: [] })
@@ -15,11 +16,6 @@ function loadQuickEntries(): QuickEntry[] {
     if (!Array.isArray(parsed)) return []
     return parsed.filter((item): item is QuickEntry => item && typeof item.repositoryId === 'string' && typeof item.token === 'string' && typeof item.name === 'string' && typeof item.repositoryName === 'string' && (item.permission === 'read' || item.permission === 'write'))
   } catch { return [] }
-}
-
-function hexFromRgb(rgb?: number[]): string {
-  if (!Array.isArray(rgb) || rgb.length !== 3 || !rgb.every(v => Number.isFinite(v) && v >= 0 && v <= 255)) return ''
-  return `#${rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase()}`
 }
 
 function parseHex(value: string): number[] | null {
@@ -229,6 +225,11 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [errors, setErrors] = useState<ValidationError[]>([])
+  const [importItems, setImportItems] = useState<ImportedObject[]>([])
+  const [parsedImport, setParsedImport] = useState<DesignSystem | null>(null)
+  const [selectedImports, setSelectedImports] = useState<string[]>([])
+  const [conflictChoices, setConflictChoices] = useState<Record<string, 'update' | 'skip'>>({})
+  const [importBusy, setImportBusy] = useState(false)
 
   const serialized = useMemo(() => JSON.stringify(system), [system])
   const dirty = serialized !== baseline
@@ -282,9 +283,10 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
       <button className="brand brand-plain" onClick={onClose}>DesignVault</button>
       <div className="side-label">{repository.name}</div>
       <nav className="side-nav">
+        <button className={`side-link ${active === 'transfer' ? 'selected' : ''}`} onClick={() => { setActive('transfer'); setError(''); setErrors([]) }}><span>Import / Export</span></button>
         {SECTIONS.map(section => <button key={section.key} className={`side-link ${active === section.key ? 'selected' : ''}`} onClick={() => { setActive(section.key); setError(''); setErrors([]) }}>
           <span>{t(section.label)}</span>
-          {section.key !== 'history' && <span className="nav-count">{system[section.key].length}</span>}
+          {section.key !== 'history' && section.key !== 'transfer' && <span className="nav-count">{system[section.key].length}</span>}
         </button>)}
       </nav>
     </aside>
@@ -311,14 +313,21 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
         {notice && <div className="success-banner" role="status"><Check size={16} />{notice}<button aria-label={t('close')} onClick={() => setNotice('')}><X size={14} /></button></div>}
         {errors.length > 0 && <div className="error-banner" role="alert"><span className="error-icon">!</span><span>{errors.map(e => e.message).join(' · ')}</span></div>}
 
-        {loading ? <div className="empty-state"><span className="loader" /><p>{t('connecting')}</p></div> : active === 'colors' ? (
+        {loading ? <div className="empty-state"><span className="loader" /><p>{t('connecting')}</p></div> : active === 'transfer' ? (
+          <ImportExportView system={system} repository={repository} version={currentVersion} canWrite={canWrite} items={importItems} selected={selectedImports} choices={conflictChoices} busy={importBusy}
+            onFile={async file => { setError(''); try { const parsed = await parseImport(file); const items=objectsOf(parsed); if (items.some(item => !item.id)) throw new Error('Jedes Objekt benötigt eine stabile ID.'); setParsedImport(parsed); setImportItems(items); setSelectedImports(items.map(item=>item.id)); setConflictChoices({}) } catch(reason) { setParsedImport(null); setImportItems([]); setSelectedImports([]); setError(reason instanceof Error ? reason.message : 'Datei konnte nicht gelesen werden.') } }}
+            onSelect={(id, checked) => setSelectedImports(current => checked ? [...current,id] : current.filter(value=>value!==id))}
+            onChoice={(id, choice) => setConflictChoices(current=>({...current,[id]:choice}))}
+            onImport={async () => { const imported=parsedImport; if(!imported)return; setImportBusy(true);setError('');try { const merged=mergeImport(system,imported,selectedImports,conflictChoices); const result=await saveVersion(repository.id,token,merged.system,`Import: ${merged.added} neu, ${merged.updated} aktualisiert, ${merged.skipped} übersprungen`); const snap=normalize(result.version?.snapshot ?? merged.system);setSystem(snap);setBaseline(JSON.stringify(snap));if(result.version)setCurrentVersion(result.version.version);setNotice(result.status==='unchanged'?'Import enthielt keine Änderungen.':`${merged.added} neu, ${merged.updated} aktualisiert, ${merged.skipped} übersprungen; Version ${result.version?.version} gespeichert.`);setImportItems([]);setSelectedImports([]);setParsedImport(null) } catch(reason){setError(reason instanceof Error?reason.message:'Import konnte nicht gespeichert werden.')}finally{setImportBusy(false)} }}
+          />
+        ) : active === 'colors' ? (
           <ColorsEditor colors={system.colors} canWrite={canWrite} errorsById={errorsById} onChange={colors => patch({ colors })} />
         ) : active === 'fonts' ? (
           <FontsEditor system={system} canWrite={canWrite} token={token} repoId={repository.id} errorsById={errorsById} onChange={fonts => patch({ fonts })} onError={setError} />
         ) : active === 'paragraphStyles' ? (
           <ParagraphStylesEditor system={system} canWrite={canWrite} errorsById={errorsById} onChange={paragraphStyles => patch({ paragraphStyles })} />
         ) : active === 'resources' ? (
-          <ResourcesEditor resources={system.resources} canWrite={canWrite} onChange={resources => patch({ resources })} />
+          <ResourcesEditor resources={system.resources} canWrite={canWrite} token={token} repoId={repository.id} onChange={resources => patch({ resources })} onError={setError} />
         ) : (
           <HistoryView repoId={repository.id} token={token} canWrite={canWrite} currentVersion={currentVersion} onRestore={restore} onError={setError} />
         )}
@@ -329,84 +338,99 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
 
 function normalize(snapshot: DesignSystem | undefined): DesignSystem {
   return {
-    colors: (snapshot?.colors ?? []).map(color => ({
-      ...color,
-      hex: typeof color.hex === 'string' ? color.hex : hexFromRgb(color.rgb),
-      rgb: Array.isArray(color.rgb) ? color.rgb : [],
-      cmyk: Array.isArray(color.cmyk) ? color.cmyk : [],
-      pantone: color.pantone ?? '',
-      ral: color.ral ?? '',
-      notes: color.notes ?? '',
-    })),
+    colors: snapshot?.colors ?? [],
     fonts: snapshot?.fonts ?? [],
     paragraphStyles: snapshot?.paragraphStyles ?? [],
-    resources: (snapshot?.resources ?? []).map(resource => ({
-      ...resource,
-      name: resource.name ?? '',
-      type: resource.type === 'image' ? 'image' : 'link',
-      url: resource.url ?? '',
-      description: resource.description ?? '',
-    })),
+    resources: snapshot?.resources ?? [],
   }
+}
+
+function property<T>(object: { properties: Record<string, any> }, key: string, fallback: T): T {
+  const value = object.properties[key]
+  return value === undefined || value === null ? fallback : value as T
+}
+function setProperties<T extends { id: string; properties: Record<string, any> }, P extends Record<string, unknown>>(items: T[], id: string, patch: P): T[] {
+  return items.map(item => item.id === id ? { ...item, properties: { ...item.properties, ...patch } } : item)
+}
+
+function ImportExportView({ system, repository, version, canWrite, items, selected, choices, busy, onFile, onSelect, onChoice, onImport }: {
+  system: DesignSystem; repository: Repository; version: number; canWrite: boolean; items: ImportedObject[]; selected: string[]; choices: Record<string,'update'|'skip'>; busy: boolean
+  onFile: (file: File) => void; onSelect: (id: string, checked: boolean) => void; onChoice: (id: string, choice: 'update'|'skip') => void; onImport: () => void
+}) {
+  const [dragging,setDragging]=useState(false)
+  function download(name: string, content: string, type: string) { const url=URL.createObjectURL(new Blob([content],{type})); const link=document.createElement('a');link.href=url;link.download=name;link.click();URL.revokeObjectURL(url) }
+  const index = new Map<string,unknown>()
+  for (const item of objectsOf(system)) index.set(`${item.type}:${item.id}`,item.value)
+  return <div className="transfer-view">
+    <div className="section-heading"><div><h1>Import / Export</h1><p>Designsysteme als versionierte Snapshots übertragen.</p></div></div>
+    <section className="transfer-card"><h2><FileInput size={18}/> Import</h2><p>IDML, JSON oder CSS auswählen. Objekte werden vor dem Speichern geprüft.</p>
+      <label className={`drop-zone ${dragging?'dragging':''}`} onDragOver={e=>{e.preventDefault();setDragging(true)}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);const file=e.dataTransfer.files[0];if(file)onFile(file)}}>
+        <Upload size={23}/><span>Zum Auswählen klicken oder Datei hier ablegen</span><small>.idml · .json · .css</small><input type="file" accept=".idml,.json,.css" onChange={e=>{const file=e.target.files?.[0];if(file)onFile(file);e.currentTarget.value=''}} />
+      </label>
+      {items.length>0&&<><div className="import-summary">{items.length} erkannt · {items.filter(item=>!index.has(`${item.type}:${item.id}`)).length} neu · {items.filter(item=>index.has(`${item.type}:${item.id}`)&&JSON.stringify(index.get(`${item.type}:${item.id}`))===JSON.stringify(item.value)).length} identisch</div>
+        <div className="import-list">{items.map(item=>{const old=index.get(`${item.type}:${item.id}`),same=old!==undefined&&JSON.stringify(old)===JSON.stringify(item.value),conflict=old!==undefined&&!same;return <div className="import-row" key={`${item.type}:${item.id}`}><input type="checkbox" checked={selected.includes(item.id)} disabled={!canWrite||same} onChange={e=>onSelect(item.id,e.target.checked)}/><div><b>{item.name}</b><small>{item.type} · {item.id}</small><small>{conflict?'Konflikt: vorhandene ID mit abweichenden Daten':same?'Identisch · wird übersprungen':'Wird neu angelegt'}</small></div>{conflict&&<select value={choices[item.id]||'skip'} disabled={!canWrite} onChange={e=>onChoice(item.id,e.target.value as 'update'|'skip')}><option value="skip">Überspringen</option><option value="update">Aktualisieren</option></select>}</div>})}</div>
+        <button className="primary-small" disabled={!canWrite||busy||selected.length===0} onClick={onImport}><Check size={16}/>{busy?'Speichern…':`Auswahl importieren (${selected.length})`}</button>{!canWrite&&<p className="transfer-note">Import benötigt ein READ-AND-WRITE-Token.</p>}
+      </>}
+    </section>
+    <section className="transfer-card"><h2>Export</h2><p>{repository.name} · Version {version} · aktueller geladener Stand</p><div className="transfer-actions"><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'json'),exportJson(repository,version,system),'application/json')}><Download size={15}/> JSON vollständig</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'css'),exportCss(system),'text/css')}><Download size={15}/> CSS-Farbwerte</button></div></section>
+  </div>
 }
 
 /* ------------------------------------------------------------- Colors */
 
 function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Color[]; canWrite: boolean; errorsById: Record<string, string[]>; onChange: (colors: Color[]) => void }) {
   const [conversionErrors, setConversionErrors] = useState<Record<string, string>>({})
-  function update(id: string, p: Partial<Color>) { onChange(colors.map(c => c.id === id ? { ...c, ...p } : c)) }
+  const [propertyChoice, setPropertyChoice] = useState<Record<string,string>>({})
+  function update(id: string, p: Record<string,unknown>) { onChange(setProperties(colors,id,p)) }
   function add() {
     const taken = new Set(colors.map(c => c.id))
-    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), name: 'Neue Farbe', hex: '#000000', rgb: [0, 0, 0], cmyk: [0, 0, 0, 100], pantone: '', ral: '', notes: '' }])
+    onChange([...colors, { id: uniqueId('color', slug('Neue Farbe'), taken), type: 'color', properties: { name: 'Neue Farbe' } }])
   }
   function remove(id: string) { onChange(colors.filter(c => c.id !== id)) }
+  const optionalProperties: Array<{key:string;label:string;initial:unknown}> = [
+    {key:'hex',label:'RGB',initial:'#000000'}, {key:'cmyk',label:'CMYK',initial:[0,0,0,100]},
+    {key:'pantone',label:'Pantone',initial:''}, {key:'ral',label:'RAL',initial:''}, {key:'notes',label:t('notes'),initial:''},
+  ]
+  function addProperty(color: Color, key: string) { const definition=optionalProperties.find(item=>item.key===key);if(!definition)return;update(color.id,{[key]:definition.initial});setPropertyChoice(current=>({...current,[color.id]:''})) }
+  function removeProperty(color: Color,key:string) { const next={...color.properties};delete next[key];onChange(colors.map(item=>item.id===color.id?{...item,properties:next}:item)) }
   function hexToCmyk(color: Color) {
-    const result = cmykFromHex(color.hex)
+    const result = cmykFromHex(property(color,'hex',''))
     if (!result) { setConversionErrors(current => ({ ...current, [color.id]: t('invalidHex') })); return }
     setConversionErrors(current => ({ ...current, [color.id]: '' }))
     update(color.id, { cmyk: result })
   }
-  function cmykToHex(color: Color, values: number[]) {
+  function cmykToRgb(color: Color, values: number[]) {
     const result = hexFromCmyk(values)
     if (!result) { setConversionErrors(current => ({ ...current, [color.id]: t('invalidCmyk') })); return }
     setConversionErrors(current => ({ ...current, [color.id]: '' }))
-    const rgb = parseHex(result)
-    update(color.id, rgb ? { hex: result, rgb } : { hex: result })
+    update(color.id, { hex: result })
   }
 
   return <div>
     <div className="section-heading"><div><h1>{t('colors')}</h1><p>{t('colorsCount', { count: colors.length })} · {t('colorsDescription')}</p></div></div>
     <div className="object-list">
       {colors.map(color => {
-        const rgb = color.rgb.length === 3 ? color.rgb : [0, 0, 0]
-        const cmyk = color.cmyk.length === 4 ? color.cmyk : [0, 0, 0, 0]
+        const cmyk = property(color,'cmyk',[] as number[])
+        const hasHex = color.properties.hex !== undefined
+        const hasCmyk = Array.isArray(color.properties.cmyk)
+        const hasPantone = color.properties.pantone !== undefined
+        const hasRal = color.properties.ral !== undefined
+        const hasNotes = color.properties.notes !== undefined
+        const choices = optionalProperties.filter(item=>color.properties[item.key]===undefined)
         return <div key={color.id} className="object-card color-card" style={cardError(errorsById[color.id])}>
           <div className="color-swatch" style={{ background: swatchColor(color) }} aria-hidden />
           <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" onClick={() => remove(color.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
           <div className="field-row">
-            <label className="df">{t('name')}<input value={color.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
+            <label className="df">{t('name')} *<input required value={color.properties.name} disabled={!canWrite} onChange={e => update(color.id, { name: e.target.value })} /></label>
           </div>
-          <div className="conversion-row">
-            <label className="df">{t('hexLabel')}<input value={color.hex} disabled={!canWrite} placeholder="#a85f7d" onChange={e => { const value = e.target.value; const rgb = parseHex(value); update(color.id, rgb ? { hex: value, rgb } : { hex: value }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>
-            {canWrite && <button className="outline-button conversion-button" type="button" onClick={() => hexToCmyk(color)}>{t('hexToCmyk')}</button>}
-          </div>
-          <div className="component-row">
-            <div className="component-group"><span className="component-group-label">RGB</span>{(['R', 'G', 'B'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={255} value={rgb[i]} disabled={!canWrite} onChange={e => { const nextRgb = rgb.map((v, j) => j === i ? clamp(Number(e.target.value), 255) : v); update(color.id, { rgb: nextRgb, hex: hexFromRgb(nextRgb) }) }} /></label>)}</div>
-          </div>
-          <div className="cmyk-conversion-row">
-            <div className="component-group"><span className="component-group-label">CMYK</span>{(['C', 'M', 'Y', 'K'] as const).map((ch, i) => <label key={ch} className="df mini">{ch}<input type="number" min={0} max={100} value={cmyk[i]} disabled={!canWrite} onChange={e => { update(color.id, { cmyk: cmyk.map((v, j) => j === i ? clamp(Number(e.target.value), 100) : v) }); setConversionErrors(current => ({ ...current, [color.id]: '' })) }} /></label>)}</div>
-            {canWrite && <button className="outline-button conversion-button" type="button" onClick={() => cmykToHex(color, cmyk)}>{t('cmykToHex')}</button>}
-          </div>
-          <div className="field-row">
-            <label className="df">Pantone<input value={color.pantone} disabled={!canWrite} placeholder="300 C" onChange={e => update(color.id, { pantone: e.target.value })} /></label>
-          </div>
-          <div className="field-row">
-            <label className="df">RAL<input value={color.ral} disabled={!canWrite} placeholder="RAL 5015" onChange={e => update(color.id, { ral: e.target.value })} /></label>
-          </div>
-          <div className="field-row">
-            <label className="df">{t('notes')}<textarea value={color.notes ?? ''} disabled={!canWrite} placeholder={t('notesPlaceholder')} onChange={e => update(color.id, { notes: e.target.value })} /></label>
-          </div>
-          <p className="conversion-note">{t('colorConversionNote')}</p>
+          {hasHex&&<label className="df property-with-remove">RGB<input value={property(color,'hex','')} disabled={!canWrite} onChange={e=>{const value=e.target.value;update(color.id,{hex:value});setConversionErrors(current=>({...current,[color.id]:''}))}} />{canWrite&&<button type="button" aria-label="RGB-Eigenschaft löschen" onClick={()=>removeProperty(color,'hex')}><X size={14}/></button>}</label>}
+          {hasCmyk&&<div className="component-group"><div className="component-group-title"><span>CMYK</span>{hasHex&&canWrite&&<button className="conversion-button" type="button" onClick={()=>hexToCmyk(color)}>RGB → CMYK</button>}</div>{(['C','M','Y','K'] as const).map((ch,i)=><label key={ch} className="df mini property-with-remove">{ch}<input type="number" min={0} max={100} value={cmyk[i]??0} disabled={!canWrite} onChange={e=>{const next=Array.from({length:4},(_,j)=>clamp(Number(j===i?e.target.value:cmyk[j]??0),100));update(color.id,{cmyk:next});setConversionErrors(current=>({...current,[color.id]:''}))}} />{canWrite&&i===0&&<button type="button" aria-label="CMYK-Eigenschaft löschen" onClick={()=>removeProperty(color,'cmyk')}><X size={14}/></button>}</label>)}</div>}
+          {hasCmyk&&!hasHex&&canWrite&&<button className="conversion-button" type="button" onClick={()=>cmykToRgb(color,cmyk)}>CMYK → RGB</button>}
+          {hasPantone&&<label className="df property-with-remove">Pantone<input value={property(color,'pantone','')} disabled={!canWrite} placeholder="300 C" onChange={e=>update(color.id,{pantone:e.target.value})} />{canWrite&&<button type="button" aria-label="Pantone-Eigenschaft löschen" onClick={()=>removeProperty(color,'pantone')}><X size={14}/></button>}</label>}
+          {hasRal&&<label className="df property-with-remove">RAL<input value={property(color,'ral','')} disabled={!canWrite} placeholder="RAL 5015" onChange={e=>update(color.id,{ral:e.target.value})} />{canWrite&&<button type="button" aria-label="RAL-Eigenschaft löschen" onClick={()=>removeProperty(color,'ral')}><X size={14}/></button>}</label>}
+          {hasNotes&&<label className="df property-with-remove">{t('notes')}<textarea value={property(color,'notes','')} disabled={!canWrite} onChange={e=>update(color.id,{notes:e.target.value})} />{canWrite&&<button type="button" aria-label="Notiz löschen" onClick={()=>removeProperty(color,'notes')}><X size={14}/></button>}</label>}
+          {canWrite&&choices.length>0&&<div className="add-property-row"><select aria-label="Eigenschaft hinzufügen" value={propertyChoice[color.id]||''} onChange={e=>{const key=e.target.value;setPropertyChoice(current=>({...current,[color.id]:''}));if(key)addProperty(color,key)}}><option value="">+ Eigenschaft hinzufügen…</option>{choices.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></div>}
+          {(hasHex||hasCmyk)&&<p className="conversion-note">Vorschau: RGB, sonst CMYK.</p>}
           {conversionErrors[color.id] && <div className="field-error" role="alert">{conversionErrors[color.id]}</div>}
           {errorsById[color.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
         </div>
@@ -421,10 +445,13 @@ function ColorsEditor({ colors, canWrite, errorsById, onChange }: { colors: Colo
 
 function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, onError }: { system: DesignSystem; canWrite: boolean; token: string; repoId: string; errorsById: Record<string, string[]>; onChange: (fonts: Font[]) => void; onError: (m: string) => void }) {
   const [uploading, setUploading] = useState(false)
+  const [media,setMedia]=useState<DesignVaultMedia[]>([])
+  const [mediaLoading,setMediaLoading]=useState(false)
   const [previewText, setPreviewText] = useState('AaBbCc 123')
   const fonts = system.fonts
-  const usedFontIds = useMemo(() => new Set(system.paragraphStyles.map(p => p.fontId)), [system.paragraphStyles])
-  function update(id: string, p: Partial<Font>) { onChange(fonts.map(f => f.id === id ? { ...f, ...p } : f)) }
+  const usedFontIds = useMemo(() => new Set(system.paragraphStyles.map(p => property(p,'fontId',''))), [system.paragraphStyles])
+  useEffect(()=>{let active=true;setMediaLoading(true);listVaultMedia(repoId,token,'font').then(items=>{if(active)setMedia(items)}).catch(()=>{}).finally(()=>{if(active)setMediaLoading(false)});return()=>{active=false}},[repoId,token])
+  function update(id: string, p: Record<string,unknown>) { onChange(setProperties(fonts,id,p)) }
   function remove(id: string) { if (usedFontIds.has(id)) return; onChange(fonts.filter(f => f.id !== id)) }
 
   async function upload(files: FileList | null) {
@@ -437,39 +464,40 @@ function FontsEditor({ system, canWrite, token, repoId, errorsById, onChange, on
         const meta = await uploadFontFile(repoId, token, file)
         const id = uniqueId('font', slug(`${meta.family} ${meta.style}`), taken)
         taken.add(id)
-        added.push({ id, family: meta.family, style: meta.style, postscriptName: meta.postscriptName, file: meta.file })
+        added.push({ id, type:'font', properties:{ family: meta.family, style: meta.style, postscriptName: meta.postscriptName, file: meta.file, storageRef: meta.storageRef } })
       }
       onChange([...fonts, ...added])
     } catch (reason) { onError(reason instanceof Error ? reason.message : 'Font-Upload fehlgeschlagen.') }
     finally { setUploading(false) }
   }
+  function chooseMedia(id:string){const item=media.find(value=>value.id===id);if(!item)return;const base=item.fileName.replace(/\.[^.]+$/,'');const family=base.replace(/[-_ ]*(regular|book|medium|semibold|demibold|bold|black|light|thin|italic|oblique)([-_ ]*(italic|oblique))?$/i,'')||base;const style=/italic|oblique/i.test(base)?'Italic':'Regular';const taken=new Set(fonts.map(f=>f.id));onChange([...fonts,{id:uniqueId('font',slug(`${family} ${style}`),taken),type:'font',properties:{family,style,postscriptName:'',file:item.url,storageRef:item.id}}])}
 
   return <div>
     <div className="section-heading fonts-heading"><div><h1>{t('sectionsFonts')}</h1><p>{t('fontsCount', { count: fonts.length })}</p></div><input className="font-preview-input" aria-label={t('previewText')} placeholder={t('previewTextPlaceholder')} value={previewText} onChange={event => setPreviewText(event.target.value)} /></div>
     <div className="object-list">
-      {fonts.map(font => <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
-          {font.file && <style>{`@font-face{font-family:"dv-preview-${cssFontId(font.id)}";src:url("${font.file.replace(/["\\]/g, '')}");font-style:normal;font-weight:400;font-display:swap;}`}</style>}
-          <div className="font-preview" style={font.file ? { fontFamily: `"dv-preview-${cssFontId(font.id)}", sans-serif` } : undefined} aria-label={`${font.family} ${font.style} preview`}>{previewText || font.family}</div>
+      {fonts.map(font => {const family=property<string>(font,'family',''),fontStyle=property<string>(font,'style',''),file=property<string>(font,'file','');return <div key={font.id} className="object-card" style={cardError(errorsById[font.id])}>
+          {file && <style>{`@font-face{font-family:"dv-preview-${cssFontId(font.id)}";src:url("${file.replace(/["\\]/g, '')}");font-style:normal;font-weight:400;font-display:swap;}`}</style>}
+          <div className="font-preview" style={file ? { fontFamily: `"dv-preview-${cssFontId(font.id)}", sans-serif` } : undefined} aria-label={`${family} ${fontStyle} preview`}>{previewText || family}</div>
           <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" disabled={usedFontIds.has(font.id)} title={usedFontIds.has(font.id) ? t('usedByStyle') : t('delete')} onClick={() => remove(font.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
           <div className="field-row">
-            <label className="df">{t('family')}<input value={font.family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
+            <label className="df">{t('family')} *<input value={family} disabled={!canWrite} onChange={e => update(font.id, { family: e.target.value })} /></label>
           </div>
           <div className="field-row">
-            <label className="df">{t('style')}<input value={font.style} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
+            <label className="df">{t('style')} *<input value={fontStyle} disabled={!canWrite} onChange={e => update(font.id, { style: e.target.value })} /></label>
           </div>
           <div className="field-row">
-            <label className="df">{t('postscriptName')}<input value={font.postscriptName} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} /></label>
+            <label className="df property-with-remove">{t('postscriptName')}<input value={property(font,'postscriptName','')} disabled={!canWrite} onChange={e => update(font.id, { postscriptName: e.target.value })} />{canWrite&&font.properties.postscriptName!==undefined&&<button type="button" aria-label="PostScript-Eigenschaft löschen" onClick={()=>{const p={...font.properties};delete p.postscriptName;onChange(fonts.map(item=>item.id===font.id?{...item,properties:p}:item))}}><X size={14}/></button>}</label>
           </div>
           <div className="font-file-row">
-            <span className="font-file">{font.file ? font.file.split('/').pop() : '—'}</span>
-            {font.file && <a className="file-link" href={font.file} download target="_blank" rel="noreferrer"><Download size={14} />{t('fontDownload')}</a>}
+            <span className="font-file">{file ? file.split('/').pop() : '—'}</span>
+            {file && <a className="file-link" href={file} download target="_blank" rel="noreferrer"><Download size={14} />{t('fontDownload')}</a>}
             <span className={usedFontIds.has(font.id) ? 'usage-pill used' : 'usage-pill'}>{usedFontIds.has(font.id) ? t('used') : t('unused')}</span>
           </div>
           {errorsById[font.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
-        </div>)}
+        </div>})}
       {fonts.length === 0 && <div className="empty-state"><h3>{t('noFonts')}</h3><p>{t('uploadFontsHint')}</p></div>}
     </div>
-    {canWrite && <label className="add-at-bottom"><Upload size={16} /> {uploading ? t('uploading') : t('upload')}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label>}
+    {canWrite && <div className="media-add-actions"><label className="add-at-bottom"><Upload size={16} /> {uploading ? t('uploading') : t('upload')}<input type="file" accept=".otf,.ttf,.woff,.woff2" multiple style={{ display: 'none' }} disabled={uploading} onChange={e => { void upload(e.target.files); e.target.value = '' }} /></label><select aria-label="Font aus Vault-Medien auswählen" disabled={mediaLoading||!media.length} defaultValue="" onChange={e=>{chooseMedia(e.target.value);e.currentTarget.value=''}}><option value="">{mediaLoading?'Medien werden geladen…':media.length?'Vorhandenen Vault-Font hinzufügen…':'Keine Vault-Fonts vorhanden'}</option>{media.map(item=><option key={item.id} value={item.id}>{item.fileName}</option>)}</select></div>}
   </div>
 }
 
@@ -479,41 +507,58 @@ function cssFontId(value: string) { return value.replace(/[^a-zA-Z0-9_-]/g, '-')
 
 function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { system: DesignSystem; canWrite: boolean; errorsById: Record<string, string[]>; onChange: (styles: ParagraphStyle[]) => void }) {
   const styles = system.paragraphStyles
-  function update(id: string, p: Partial<ParagraphStyle>) { onChange(styles.map(s => s.id === id ? { ...s, ...p } : s)) }
+  const [propertyChoice, setPropertyChoice] = useState<Record<string,string>>({})
+  function update(id: string, p: Record<string,unknown>) { onChange(setProperties(styles,id,p)) }
+  const paragraphProperties: Array<{key:string;label:string;initial:unknown;kind?:'boolean'|'number'|'select';options?:string[]}> = [
+    {key:'fontStyle',label:'Schriftschnitt',initial:'Regular'}, {key:'capitalization',label:'Groß-/Kleinschreibung',initial:'normal',kind:'select',options:['normal','allCaps','smallCaps','titleCase','sentenceCase']},
+    {key:'justification',label:'Ausrichtung',initial:'left',kind:'select',options:['left','center','right','justify']}, {key:'tracking',label:'Laufweite',initial:0,kind:'number'},
+    {key:'horizontalScale',label:'Horizontale Skalierung (%)',initial:100,kind:'number'}, {key:'verticalScale',label:'Vertikale Skalierung (%)',initial:100,kind:'number'},
+    {key:'underline',label:'Unterstrichen',initial:false,kind:'boolean'}, {key:'strikeThru',label:'Durchgestrichen',initial:false,kind:'boolean'},
+    {key:'baselineShift',label:'Grundlinienversatz (pt)',initial:0,kind:'number'}, {key:'leftIndent',label:'Einzug links (pt)',initial:0,kind:'number'},
+    {key:'rightIndent',label:'Einzug rechts (pt)',initial:0,kind:'number'}, {key:'firstLineIndent',label:'Einzug erste Zeile (pt)',initial:0,kind:'number'},
+    {key:'lastLineIndent',label:'Einzug letzte Zeile (pt)',initial:0,kind:'number'}, {key:'spaceBefore',label:'Abstand davor (pt)',initial:0,kind:'number'},
+    {key:'spaceAfter',label:'Abstand danach (pt)',initial:0,kind:'number'}, {key:'keepWithNext',label:'Mit folgendem Absatz zusammenhalten',initial:false,kind:'boolean'},
+    {key:'keepAllLinesTogether',label:'Alle Zeilen zusammenhalten',initial:false,kind:'boolean'}, {key:'hyphenation',label:'Silbentrennung',initial:true,kind:'boolean'},
+    {key:'startParagraph',label:'Absatz beginnen',initial:'anywhere',kind:'select',options:['anywhere','next_column','next_frame','next_page','next_odd_page','next_even_page']},
+    {key:'paragraphDirection',label:'Textrichtung',initial:'left_to_right',kind:'select',options:['left_to_right','right_to_left']},
+  ]
+  function addProperty(style: ParagraphStyle) { const key=propertyChoice[style.id], definition=paragraphProperties.find(item=>item.key===key);if(!definition)return;update(style.id,{[key]:definition.initial});setPropertyChoice(current=>({...current,[style.id]:''})) }
   function add() {
     const taken = new Set(styles.map(s => s.id))
-    onChange([...styles, { id: uniqueId('ps', slug('Neues Absatzformat'), taken), name: 'Neues Absatzformat', fontId: system.fonts[0]?.id ?? '', pointSize: 12, leading: 14, colorId: system.colors[0]?.id ?? '', basedOnId: null, nextStyleId: null }])
+    onChange([...styles, { id: uniqueId('ps', slug('Neues Absatzformat'), taken), type:'paragraphStyle', properties:{ name:'Neues Absatzformat' } }])
   }
   function remove(id: string) { onChange(styles.filter(s => s.id !== id)) }
 
   return <div>
     <div className="section-heading"><div><h1>{t('sectionsParagraphStyles')}</h1><p>{t('paragraphCount', { count: styles.length })}</p></div></div>
     <div className="object-list">
-      {styles.map(style => <div key={style.id} className="object-card" style={cardError(errorsById[style.id])}>
+      {styles.map(style => {const choices=paragraphProperties.filter(item=>style.properties[item.key]===undefined);return <div key={style.id} className="object-card" style={cardError(errorsById[style.id])}>
         <div className="field-row">
-          <label className="df">{t('name')}<input value={style.name} disabled={!canWrite} onChange={e => update(style.id, { name: e.target.value })} /></label>
+          <label className="df">{t('name')} *<input value={property(style,'name','')} disabled={!canWrite} onChange={e => update(style.id, { name: e.target.value })} /></label>
         </div>
         <div className="field-row">
-          <label className="df mini">{t('sizePt')}<input type="number" value={style.pointSize} disabled={!canWrite} onChange={e => update(style.id, { pointSize: Number(e.target.value) })} /></label>
+          <label className="df mini">{t('sizePt')}<input type="number" value={property(style,'pointSize',12)} disabled={!canWrite} onChange={e => update(style.id, { pointSize: Number(e.target.value) })} /></label>{canWrite&&style.properties.pointSize!==undefined&&<button className="remove-property" type="button" aria-label="Schriftgröße löschen" onClick={()=>{const p={...style.properties};delete p.pointSize;onChange(styles.map(value=>value.id===style.id?{...value,properties:p}:value))}}><X size={14}/></button>}
         </div>
         <div className="field-row">
-          <label className="df mini">{t('leading')}<input type="number" value={style.leading} disabled={!canWrite} onChange={e => update(style.id, { leading: Number(e.target.value) })} /></label>
+          <label className="df mini">{t('leading')}<input value={property(style,'leading','auto')} disabled={!canWrite} onChange={e => update(style.id, { leading: e.target.value==='auto'?'auto':Number(e.target.value) })} /></label>{canWrite&&style.properties.leading!==undefined&&<button className="remove-property" type="button" aria-label="Zeilenabstand löschen" onClick={()=>{const p={...style.properties};delete p.leading;onChange(styles.map(value=>value.id===style.id?{...value,properties:p}:value))}}><X size={14}/></button>}
         </div>
         <div className="field-row">
-          <label className="df">{t('fontFamilyCut')}<select value={style.fontId} disabled={!canWrite} onChange={e => update(style.id, { fontId: e.target.value })}><option value="">{t('choose')}</option>{Array.from(new Set(system.fonts.map(font => font.family))).map(family => <optgroup key={family} label={family}>{system.fonts.filter(font => font.family === family).map(font => <option key={font.id} value={font.id}>{font.style || font.postscriptName || t('style')} ({font.family})</option>)}</optgroup>)}</select></label>
+          <label className="df">{t('fontFamilyCut')}<select value={property(style,'fontId','')} disabled={!canWrite} onChange={e => update(style.id, { fontId: e.target.value || undefined })}><option value="">{t('none')}</option>{Array.from(new Set(system.fonts.map(font => property(font,'family','')))).map(family => <optgroup key={family} label={family}>{system.fonts.filter(font => property(font,'family','') === family).map(font => <option key={font.id} value={font.id}>{property(font,'style','') || property(font,'postscriptName','') || t('style')} ({family})</option>)}</optgroup>)}</select></label>
         </div>
         <div className="field-row">
-          <label className="df">{t('color')}<select value={style.colorId} disabled={!canWrite} onChange={e => update(style.id, { colorId: e.target.value })}><option value="">{t('choose')}</option>{system.colors.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label className="df">{t('color')}<select value={property(style,'colorId','')} disabled={!canWrite} onChange={e => update(style.id, { colorId: e.target.value || undefined })}><option value="">{t('none')}</option>{system.colors.map(c => <option key={c.id} value={c.id}>{property(c,'name',c.id)}</option>)}</select></label>
         </div>
         <div className="field-row">
-          <label className="df">{t('basedOn')}<select value={style.basedOnId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { basedOnId: e.target.value || null })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label className="df">{t('basedOn')}<select value={property(style,'basedOnId','')??''} disabled={!canWrite} onChange={e => update(style.id, { basedOnId: e.target.value || undefined })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{property(s,'name',s.id)}</option>)}</select></label>
         </div>
         <div className="field-row">
-          <label className="df">{t('nextStyle')}<select value={style.nextStyleId ?? ''} disabled={!canWrite} onChange={e => update(style.id, { nextStyleId: e.target.value || null })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label className="df">{t('nextStyle')}<select value={property(style,'nextStyleId','')??''} disabled={!canWrite} onChange={e => update(style.id, { nextStyleId: e.target.value || undefined })}><option value="">{t('none')}</option>{styles.filter(s => s.id !== style.id).map(s => <option key={s.id} value={s.id}>{property(s,'name',s.id)}</option>)}</select></label>
         </div>
+        {paragraphProperties.filter(item=>style.properties[item.key]!==undefined).map(item=><div className="field-row property-editor-row" key={item.key}><label className="df">{item.label}{item.kind==='boolean'?<input type="checkbox" checked={Boolean(style.properties[item.key])} disabled={!canWrite} onChange={e=>update(style.id,{[item.key]:e.target.checked})}/>:item.kind==='select'?<select value={String(style.properties[item.key])} disabled={!canWrite} onChange={e=>update(style.id,{[item.key]:e.target.value})}>{item.options?.map(option=><option key={option} value={option}>{option.replaceAll('_',' ')}</option>)}</select>:<input type={item.kind==='number'?'number':'text'} value={String(style.properties[item.key]??'')} disabled={!canWrite} onChange={e=>update(style.id,{[item.key]:item.kind==='number'?Number(e.target.value):e.target.value})}/>}</label>{canWrite&&<button className="remove-property" type="button" aria-label={`${item.label} löschen`} onClick={()=>{const p={...style.properties};delete p[item.key];onChange(styles.map(value=>value.id===style.id?{...value,properties:p}:value))}}><X size={14}/></button>}</div>)}
+        {canWrite&&choices.length>0&&<div className="add-property-row"><select aria-label="Eigenschaft hinzufügen" value={propertyChoice[style.id]||''} onChange={e=>setPropertyChoice(current=>({...current,[style.id]:e.target.value}))}><option value="">Eigenschaft hinzufügen…</option>{choices.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select><button className="outline-button" type="button" disabled={!propertyChoice[style.id]} onClick={()=>addProperty(style)}><Plus size={14}/> Hinzufügen</button></div>}
         <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" onClick={() => remove(style.id)} aria-label={t('delete')}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
         {errorsById[style.id]?.map((m, i) => <div key={i} className="field-error">{m}</div>)}
-      </div>)}
+      </div>})}
       {styles.length === 0 && <div className="empty-state"><h3>{t('noParagraphStyles')}</h3><p>{t('addFirstParagraphStyle')}</p></div>}
     </div>
     {canWrite && <button className="add-at-bottom" onClick={add}><Plus size={16} /> {t('addParagraphStyle')}</button>}
@@ -522,13 +567,17 @@ function ParagraphStylesEditor({ system, canWrite, errorsById, onChange }: { sys
 
 /* ------------------------------------------------------------- Resources */
 
-function ResourcesEditor({ resources, canWrite, onChange }: { resources: Resource[]; canWrite: boolean; onChange: (resources: Resource[]) => void }) {
-  function update(id: string, patch: Partial<Resource>) { onChange(resources.map(resource => resource.id === id ? { ...resource, ...patch } : resource)) }
+function ResourcesEditor({ resources, canWrite, token, repoId, onChange, onError }: { resources: Resource[]; canWrite: boolean; token:string; repoId:string; onChange: (resources: Resource[]) => void; onError:(message:string)=>void }) {
+  const [media,setMedia]=useState<DesignVaultMedia[]>([]),[busy,setBusy]=useState(false)
+  useEffect(()=>{let active=true;listVaultMedia(repoId,token,'resource').then(items=>{if(active)setMedia(items)}).catch(()=>{});return()=>{active=false}},[repoId,token])
+  function update(id: string, patch: Record<string,unknown>) { onChange(setProperties(resources,id,patch)) }
   function add() {
     const taken = new Set(resources.map(resource => resource.id))
-    onChange([...resources, { id: uniqueId('resource', 'new-resource', taken), name: '', type: 'link', url: '', description: '' }])
+    onChange([...resources, { id: uniqueId('resource', 'new-resource', taken), type:'resource', properties:{ name:'',type:'link',url:'' } }])
   }
   function remove(id: string) { onChange(resources.filter(resource => resource.id !== id)) }
+  function addMedia(item:DesignVaultMedia){const taken=new Set(resources.map(resource=>resource.id));onChange([...resources,{id:uniqueId('resource',slug(item.fileName),taken),type:'resource',properties:{name:item.title||item.fileName,type:item.mimeType.startsWith('image/')?'image':'link',url:item.url,storageRef:item.id}}])}
+  async function upload(file:File){setBusy(true);try{const item=await uploadVaultResource(repoId,token,file);setMedia(current=>[item,...current]);addMedia(item)}catch(reason){onError(reason instanceof Error?reason.message:'Upload fehlgeschlagen.')}finally{setBusy(false)}}
   function isHttpUrl(value: string) {
     try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' } catch { return false }
   }
@@ -536,20 +585,20 @@ function ResourcesEditor({ resources, canWrite, onChange }: { resources: Resourc
   return <div>
     <div className="section-heading"><div><h1>{t('sectionsResources')}</h1><p>{t('resourcesDescription')}</p></div></div>
     <div className="object-list">
-      {resources.map(resource => <article key={resource.id} className="object-card resource-card">
+      {resources.map(resource => {const name=property<string>(resource,'name',''),kind=property<string>(resource,'type','link'),url=property<string>(resource,'url','');return <article key={resource.id} className="object-card resource-card">
         <div className="resource-fields">
-          <label className="df">{t('resourceName')}<input value={resource.name} disabled={!canWrite} onChange={event => update(resource.id, { name: event.target.value })} /></label>
-          <label className="df">{t('resourceType')}<select value={resource.type} disabled={!canWrite} onChange={event => update(resource.id, { type: event.target.value as Resource['type'] })}><option value="link">{t('resourceLink')}</option><option value="image">{t('resourceImage')}</option></select></label>
-          <label className="df">{t('resourceUrl')}<input type="url" value={resource.url} disabled={!canWrite} placeholder="https://…" onChange={event => update(resource.id, { url: event.target.value })} /></label>
-          <label className="df">{t('resourceDescription')}<textarea rows={2} value={resource.description} disabled={!canWrite} onChange={event => update(resource.id, { description: event.target.value })} /></label>
+          <label className="df">{t('resourceName')} *<input value={name} disabled={!canWrite} onChange={event => update(resource.id, { name: event.target.value })} /></label>
+          <label className="df">{t('resourceType')} *<select value={kind} disabled={!canWrite} onChange={event => update(resource.id, { type: event.target.value })}><option value="link">{t('resourceLink')}</option><option value="image">{t('resourceImage')}</option></select></label>
+          <label className="df">{t('resourceUrl')} *<input type="url" value={url} disabled={!canWrite} placeholder="https://…" onChange={event => update(resource.id, { url: event.target.value })} /></label>
+          {resource.properties.description!==undefined&&<label className="df property-with-remove">{t('resourceDescription')}<textarea rows={2} value={property(resource,'description','')} disabled={!canWrite} onChange={event => update(resource.id, { description: event.target.value })} />{canWrite&&<button type="button" aria-label="Beschreibung löschen" onClick={()=>update(resource.id,{description:undefined})}><X size={14}/></button>}</label>}
         </div>
-        {resource.type === 'image' && isHttpUrl(resource.url) && <img className="resource-preview" src={resource.url} alt={resource.name || t('resourceImage')} loading="lazy" />}
-        {isHttpUrl(resource.url) && <a className="resource-open" href={resource.url} target="_blank" rel="noreferrer"><ExternalLink size={15} />{t('resourceOpen')}</a>}
+        {kind === 'image' && isHttpUrl(url) && <img className="resource-preview" src={url} alt={name || t('resourceImage')} loading="lazy" />}
+        {isHttpUrl(url) && <a className="resource-open" href={url} target="_blank" rel="noreferrer"><ExternalLink size={15} />{t('resourceOpen')}</a>}
         <div className="record-actions">{canWrite && <button className="icon-button danger delete-record" type="button" aria-label={t('delete')} onClick={() => remove(resource.id)}><Trash2 size={15} /> <span>{t('delete')}</span></button>}</div>
-      </article>)}
+      </article>})}
       {resources.length === 0 && <div className="empty-state"><h3>{t('resourcesEmpty')}</h3><p>{t('resourcesEmptyDescription')}</p></div>}
     </div>
-    {canWrite && <button className="add-at-bottom" type="button" onClick={add}><Plus size={16} /> {t('resourceAdd')}</button>}
+    {canWrite && <div className="media-add-actions"><button className="add-at-bottom" type="button" onClick={add}><Plus size={16} /> {t('resourceAdd')}</button><label className="add-at-bottom"><Upload size={16}/>{busy?'Wird hochgeladen…':'Datei hochladen'}<input type="file" accept="image/*,.svg,.pdf" hidden disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.currentTarget.value=''}}/></label><select aria-label="Vorhandene Vault-Ressource auswählen" defaultValue="" onChange={e=>{const item=media.find(value=>value.id===e.target.value);if(item)addMedia(item);e.currentTarget.value=''}}><option value="">Vorhandene Vault-Medien…</option>{media.map(item=><option key={item.id} value={item.id}>{item.fileName}</option>)}</select></div>}
   </div>
 }
 
@@ -600,10 +649,10 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
       <section className="action-dialog" role="dialog" aria-modal="true">
         <div className="dialog-heading"><h2>Stand {viewing.version}</h2><button className="icon-button" onClick={() => setViewing(null)} aria-label={t('close')}><X size={17} /></button></div>
         <div className="snapshot-view">
-          <h3>Farben ({viewing.snapshot.colors.length})</h3>{viewing.snapshot.colors.map(c => <div key={c.id} className="snap-line"><span className="color-swatch tiny" style={{ background: swatchColor(c) }} /> {c.name} — {colorSummary(c)}</div>)}
-          <h3>Fonts ({viewing.snapshot.fonts.length})</h3>{viewing.snapshot.fonts.map(f => <div key={f.id} className="snap-line">{f.family} {f.style}</div>)}
-          <h3>Absatzformate ({viewing.snapshot.paragraphStyles.length})</h3>{viewing.snapshot.paragraphStyles.map(s => <div key={s.id} className="snap-line">{s.name} — {s.pointSize}/{s.leading} pt</div>)}
-          <h3>{t('sectionsResources')} ({viewing.snapshot.resources.length})</h3>{viewing.snapshot.resources.map(resource => <div key={resource.id} className="snap-line">{resource.name} — {resource.url}</div>)}
+          <h3>Farben ({viewing.snapshot.colors.length})</h3>{viewing.snapshot.colors.map(c => <div key={c.id} className="snap-line"><span className="color-swatch tiny" style={{ background: swatchColor(c) }} /> {property(c,'name',c.id)} — {colorSummary(c)}</div>)}
+          <h3>Fonts ({viewing.snapshot.fonts.length})</h3>{viewing.snapshot.fonts.map(f => <div key={f.id} className="snap-line">{property(f,'family','')} {property(f,'style','')}</div>)}
+          <h3>Absatzformate ({viewing.snapshot.paragraphStyles.length})</h3>{viewing.snapshot.paragraphStyles.map(s => <div key={s.id} className="snap-line">{property(s,'name',s.id)} — {property(s,'pointSize','—')}/{property(s,'leading','auto')} pt</div>)}
+          <h3>{t('sectionsResources')} ({viewing.snapshot.resources.length})</h3>{viewing.snapshot.resources.map(resource => <div key={resource.id} className="snap-line">{property(resource,'name',resource.id)} — {property(resource,'url','')}</div>)}
         </div>
       </section>
     </div>}
@@ -612,7 +661,7 @@ function HistoryView({ repoId, token, canWrite, currentVersion, onRestore, onErr
 
 function DiffView({ diff, onClose }: { diff: Record<string, { added: unknown[]; removed: unknown[]; changed: unknown[] }>; onClose: () => void }) {
   const labels: Record<string, string> = { colors: t('colors'), fonts: t('sectionsFonts'), paragraphStyles: t('sectionsParagraphStyles'), resources: t('sectionsResources') }
-  const nameOf = (o: unknown) => { const r = o as { name?: string; family?: string; style?: string; id?: string }; return r.name || [r.family, r.style].filter(Boolean).join(' ') || r.id || '?' }
+  const nameOf = (o: unknown) => { const r = o as { name?: string; family?: string; style?: string; id?: string; properties?:Record<string,unknown> }; const p=r.properties||{}; return String(p.name||[p.family,p.style].filter(Boolean).join(' ')||r.name||[r.family,r.style].filter(Boolean).join(' ')||r.id||'?') }
   return <div className="diff-box">
     <div className="diff-head"><strong>Vergleich</strong><button className="icon-button" onClick={onClose} aria-label={t('close')}><X size={14} /></button></div>
     {Object.keys(labels).map(cat => {
@@ -639,18 +688,18 @@ function cmykToCss(value: number[]): string {
 }
 /** Display-only preview colour (never stored): prefer RGB, then CMYK. */
 function swatchColor(color: Color): string {
-  const hex = parseHex(color.hex || '')
+  const hex = parseHex(property(color,'hex',''))
   if (hex) return `rgb(${hex.join(', ')})`
-  if (color.rgb.length === 3) return `rgb(${color.rgb.map(v => clamp(Number(v), 255)).join(', ')})`
-  if (color.cmyk.length === 4) return cmykToCss(color.cmyk)
+  const cmyk=property(color,'cmyk',[] as number[])
+  if (Array.isArray(cmyk)&&cmyk.length===4) return cmykToCss(cmyk)
   return '#ddd'
 }
 function colorSummary(color: Color): string {
   const parts: string[] = []
-  if (parseHex(color.hex || '')) parts.push(`HEX ${color.hex}`)
-  if (color.rgb.length === 3) parts.push(`RGB ${color.rgb.join(' ')}`)
-  if (color.cmyk.length === 4) parts.push(`CMYK ${color.cmyk.join(' ')}`)
-  if (color.pantone) parts.push(`Pantone ${color.pantone}`)
-  if (color.ral) parts.push(color.ral)
+  const hex=property(color,'hex',''),cmyk=property(color,'cmyk',[] as number[]),pantone=property(color,'pantone',''),ral=property(color,'ral','')
+  if (parseHex(hex)) parts.push(`RGB ${hex}`)
+  if (Array.isArray(cmyk)&&cmyk.length===4) parts.push(`CMYK ${cmyk.join(' ')}`)
+  if (pantone) parts.push(`Pantone ${pantone}`)
+  if (ral) parts.push(ral)
   return parts.join(' · ') || '—'
 }

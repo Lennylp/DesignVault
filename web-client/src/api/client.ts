@@ -69,7 +69,8 @@ export async function compareVersions(id: string, token: string, a: number, b: n
 
 /* --- Fonts --- */
 
-export interface UploadedFont { family: string; style: string; postscriptName: string; file: string }
+export interface UploadedFont { family: string; style: string; postscriptName: string; file: string; storageRef?: string }
+export interface DesignVaultMedia { id: string; title: string; fileName: string; mimeType: string; url: string }
 
 /** Upload a single font cut. The server stores the file and returns basic
  *  metadata (family/style from the filename); the fields remain editable. */
@@ -77,5 +78,15 @@ export async function uploadFontFile(id: string, token: string, file: File): Pro
   const form = new FormData()
   form.append('file', file)
   const result = await request<{ font: UploadedFont }>(`/repositories/${encodeURIComponent(id)}/fonts`, token, { method: 'POST', body: form })
-  return { family: result.font.family, style: result.font.style, postscriptName: result.font.postscriptName, file: result.font.file }
+  return { family: result.font.family, style: result.font.style, postscriptName: result.font.postscriptName, file: result.font.file, storageRef: result.font.storageRef }
+}
+
+export async function listVaultMedia(id: string, token: string, kind: 'font'|'resource'): Promise<DesignVaultMedia[]> {
+  const result = await request<{media:DesignVaultMedia[]}>(`/repositories/${encodeURIComponent(id)}/media?kind=${kind}`, token)
+  return result.media
+}
+export async function uploadVaultResource(id: string, token: string, file: File): Promise<DesignVaultMedia> {
+  const form=new FormData();form.append('file',file)
+  const result=await request<{media:DesignVaultMedia}>(`/repositories/${encodeURIComponent(id)}/media`,token,{method:'POST',body:form})
+  return result.media
 }

@@ -13,38 +13,37 @@ if (!defined('ABSPATH')) { exit; }
 final class Validator {
     public static function validate($system) {
         $errors = array();
+        foreach (array('colors' => 'color', 'fonts' => 'font', 'paragraphStyles' => 'paragraphStyle', 'resources' => 'resource') as $category => $type) {
+            foreach (self::items($system, $category) as $object) {
+                if (!is_array($object) || ($object['type'] ?? '') !== $type || !isset($object['properties']) || !is_array($object['properties'])) {
+                    $errors[] = self::err('properties', is_array($object) ? ($object['id'] ?? '') : '', 'Objekte müssen den Typ "' . $type . '" und ein properties-Objekt enthalten.');
+                }
+            }
+        }
         $colors = self::index($system, 'colors');
         $fonts = self::index($system, 'fonts');
         $styles = self::index($system, 'paragraphStyles');
 
         foreach (self::items($system, 'colors') as $color) {
-            // Color representations are stored independently; conversion is a UI action.
-            $hex = trim((string) ($color['hex'] ?? ''));
-            $hasHex = $hex !== '';
-            if ($hasHex && !preg_match('/^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $hex)) {
-                $errors[] = self::err('hex', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt einen gültigen HEX-Wert.');
-            }
-            $hasRgb = isset($color['rgb']) && is_array($color['rgb']) && $color['rgb'] !== array();
-            $hasCmyk = isset($color['cmyk']) && is_array($color['cmyk']) && $color['cmyk'] !== array();
-            $hasPantone = isset($color['pantone']) && trim((string) $color['pantone']) !== '';
-            $hasRal = isset($color['ral']) && trim((string) $color['ral']) !== '';
-            if (!$hasHex && !$hasRgb && !$hasCmyk && !$hasPantone && !$hasRal) {
-                $errors[] = self::err('value', $color['id'] ?? '', 'Farbe "' . self::name($color) . '" benötigt mindestens einen Farbwert (HEX, RGB, CMYK, Pantone oder RAL).');
-            }
+            $p = self::properties($color); $id = $color['id'] ?? '';
+            if (trim((string) ($p['name'] ?? '')) === '') { $errors[] = self::err('name', $id, 'Jede Farbe benötigt einen Namen.'); }
+            if (isset($p['hex']) && $p['hex'] !== '' && !preg_match('/^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim((string) $p['hex']))) { $errors[] = self::err('hex', $id, 'HEX muss ein 3- oder 6-stelliger Farbwert sein.'); }
+            if (isset($p['rgb']) && (!is_array($p['rgb']) || count($p['rgb']) !== 3 || !self::range($p['rgb'], 0, 255))) { $errors[] = self::err('rgb', $id, 'RGB benötigt drei Werte zwischen 0 und 255.'); }
+            if (isset($p['cmyk']) && (!is_array($p['cmyk']) || count($p['cmyk']) !== 4 || !self::range($p['cmyk'], 0, 100))) { $errors[] = self::err('cmyk', $id, 'CMYK benötigt vier Werte zwischen 0 und 100.'); }
         }
 
         foreach (self::items($system, 'fonts') as $font) {
-            if (empty($font['file'])) {
-                $errors[] = self::err('file', $font['id'] ?? '', 'Font "' . self::fontName($font) . '" benötigt eine Fontdatei.');
-            }
+            $p = self::properties($font); $id = $font['id'] ?? '';
+            foreach (array('family', 'style', 'file') as $required) { if (trim((string) ($p[$required] ?? '')) === '') { $errors[] = self::err($required, $id, 'Font-Eigenschaft "' . $required . '" ist erforderlich.'); } }
         }
 
         foreach (self::items($system, 'resources') as $resource) {
             $id = (string) ($resource['id'] ?? '');
-            if (trim((string) ($resource['name'] ?? '')) === '') {
+            $p = self::properties($resource);
+            if (trim((string) ($p['name'] ?? '')) === '') {
                 $errors[] = self::err('name', $id, 'Jede Ressource benötigt einen Namen.');
             }
-            $url = trim((string) ($resource['url'] ?? ''));
+            $url = trim((string) ($p['url'] ?? ''));
             $parts = $url !== '' ? parse_url($url) : false;
             $validUrl = $parts && isset($parts['scheme'], $parts['host'])
                 && in_array(strtolower($parts['scheme']), array('http', 'https'), true)
@@ -53,26 +52,23 @@ final class Validator {
             if (!$validUrl) {
                 $errors[] = self::err('url', $id, 'Die URL einer Ressource muss eine gültige HTTP- oder HTTPS-Adresse sein.');
             }
-            if (!in_array($resource['type'] ?? '', array('link', 'image'), true)) {
+            if (isset($p['type']) && !in_array($p['type'], array('link', 'image'), true)) {
                 $errors[] = self::err('type', $id, 'Der Ressourcentyp muss Link oder Bild sein.');
             }
         }
 
         foreach (self::items($system, 'paragraphStyles') as $style) {
             $id = (string) ($style['id'] ?? '');
-            $name = self::name($style);
-            if (empty($style['fontId'])) {
-                $errors[] = self::err('fontId', $id, 'Absatzformat "' . $name . '" muss einen Font referenzieren.');
-            } elseif (!isset($fonts[$style['fontId']])) {
+            $p = self::properties($style); $name = self::name($style);
+            if (trim((string) ($p['name'] ?? '')) === '') { $errors[] = self::err('name', $id, 'Jedes Absatzformat benötigt einen Namen.'); }
+            if (!empty($p['fontId']) && !isset($fonts[$p['fontId']])) {
                 $errors[] = self::err('fontId', $id, 'Absatzformat "' . $name . '" referenziert einen nicht existierenden Font.');
             }
-            if (empty($style['colorId'])) {
-                $errors[] = self::err('colorId', $id, 'Absatzformat "' . $name . '" muss eine Farbe referenzieren.');
-            } elseif (!isset($colors[$style['colorId']])) {
+            if (!empty($p['colorId']) && !isset($colors[$p['colorId']])) {
                 $errors[] = self::err('colorId', $id, 'Absatzformat "' . $name . '" referenziert eine nicht existierende Farbe.');
             }
             foreach (array('basedOnId', 'nextStyleId') as $rel) {
-                $ref = $style[$rel] ?? null;
+                $ref = $p[$rel] ?? null;
                 if ($ref !== null && $ref !== '' && !isset($styles[$ref])) {
                     $errors[] = self::err($rel, $id, 'Absatzformat "' . $name . '": ' . $rel . ' verweist auf ein nicht existierendes Absatzformat.');
                 }
@@ -91,7 +87,7 @@ final class Validator {
         $parent = array();
         foreach (self::items($system, 'paragraphStyles') as $style) {
             $id = (string) ($style['id'] ?? '');
-            $based = $style['basedOnId'] ?? null;
+            $based = self::properties($style)['basedOnId'] ?? null;
             if ($id !== '' && $based !== null && $based !== '') { $parent[$id] = (string) $based; }
         }
         $cycles = array();
@@ -127,7 +123,8 @@ final class Validator {
         return $out;
     }
 
-    private static function name($obj) { return (string) ($obj['name'] ?? ($obj['id'] ?? '')); }
-    private static function fontName($obj) { return trim(((string) ($obj['family'] ?? '')) . ' ' . ((string) ($obj['style'] ?? ''))) ?: (string) ($obj['id'] ?? ''); }
+    private static function properties($obj) { return isset($obj['properties']) && is_array($obj['properties']) ? $obj['properties'] : array(); }
+    private static function range($values, $min, $max) { foreach ($values as $value) { if (!is_numeric($value) || $value < $min || $value > $max) { return false; } } return true; }
+    private static function name($obj) { $p = self::properties($obj); return (string) ($p['name'] ?? ($obj['id'] ?? '')); }
     private static function err($field, $id, $message) { return array('field' => $field, 'objectId' => $id, 'message' => $message); }
 }

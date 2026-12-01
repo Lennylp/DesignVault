@@ -63,6 +63,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .color-swatch.tiny { width: 16px; height: 16px; display: inline-block; vertical-align: middle; border-radius: 3px; }
 .field-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
 .df { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: inherit; opacity: .9; flex: 1; min-width: 130px; }
+.df { font-size: 13px; }
 .df.mini { flex: 0 0 90px; min-width: 70px; }
 .df input, .df select { padding: 7px 9px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-transform: none; letter-spacing: 0; }
 .cmyk-row { align-items: flex-end; }
@@ -104,6 +105,16 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .component-row { margin-bottom: 12px; }
 .component-group { min-width: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
 .component-group-label { grid-column: 1/-1; color: var(--subtle); font: 10px 'DM Mono',monospace; letter-spacing: .06em; }
+.component-group-title { grid-column: 1/-1; display:flex; align-items:center; justify-content:space-between; color:var(--subtle); font:12px 'DM Mono',monospace; letter-spacing:.06em; }
+.property-with-remove { position:relative; padding-right:42px; }
+.property-with-remove>button,.remove-property { width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted); }
+.property-with-remove>button { position:absolute;right:3px;bottom:4px; }
+.property-with-remove>button:hover,.remove-property:hover { color:#b33;background:var(--soft); }
+.property-editor-row { align-items:flex-end; }
+.remove-property { flex:0 0 34px;margin-bottom:3px; }
+.component-group-title .conversion-button,.conversion-button { min-height:32px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);padding:5px 9px;font-size:12px; }
+.media-add-actions { display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px; }
+.media-add-actions select { min-height:40px;max-width:min(360px,100%);border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);padding:0 10px; }
 .component-group .df.mini { min-width: 0; }
 .cmyk-conversion-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end; margin: 0 0 12px; }
 .cmyk-conversion-row .component-group { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -163,3 +174,4 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .repo-actions { gap: 4px; }
   .version-tag { font-size: 9px; padding: 4px; }
 }
+.transfer-view{display:grid;gap:22px}.transfer-view>.section-heading{margin:0}.transfer-card{padding:22px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}.transfer-card h2{display:flex;align-items:center;gap:9px;margin:0 0 7px;font-size:17px}.transfer-card>p{margin:0 0 16px;color:var(--muted);font-size:13px}.drop-zone{min-height:145px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:1px dashed var(--line);border-radius:9px;background:var(--soft);color:var(--muted);cursor:pointer;text-align:center}.drop-zone.dragging{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--panel))}.drop-zone span{font-size:13px}.drop-zone small,.import-row small{color:var(--subtle);font-size:11px}.drop-zone input{display:none}.import-summary{margin:17px 0 9px;font-size:12px;color:var(--muted)}.import-list{display:grid;gap:7px;max-height:430px;overflow:auto;margin-bottom:14px}.import-row{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:7px}.import-row>input{width:16px;height:16px;flex:none}.import-row>div{display:grid;gap:3px;flex:1;min-width:0}.import-row b{font-size:13px}.import-row select{max-width:145px;padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}.transfer-note{margin-top:12px!important}.transfer-actions{display:flex;gap:10px;flex-wrap:wrap}.transfer-actions .outline-button{display:flex;align-items:center;gap:7px}

@@ -151,6 +151,14 @@ await (async function () {
   }
 
   function array(value) { return Array.isArray(value) ? value : []; }
+  function unpackObjects(items) {
+    return array(items).map(function (item) {
+      if (!item || !item.id || !item.properties || typeof item.properties !== "object") return null;
+      const result = { id: String(item.id) };
+      Object.keys(item.properties).forEach(function (key) { result[key] = item.properties[key]; });
+      return result;
+    }).filter(Boolean);
+  }
   function normalizeType(value) { return String(value || "").toLowerCase().replace(/[-\s_]/g, ""); }
   function validName(value) { return typeof value === "string" && value.trim().length > 0; }
   function objectMap(items) {
@@ -184,12 +192,12 @@ await (async function () {
     const version = latest.version;
     if (!version || !version.snapshot) throw new Error("Die API hat keinen gültigen aktuellen Snapshot zurückgegeben.");
     const snapshot = version.snapshot;
-    const rawTypography = array(snapshot.paragraphStyles).filter(function (item) { return item && validName(item.name) && item.id; });
-    const rawColors = array(snapshot.colors).filter(function (item) { return item && validName(item.name); });
+    const rawTypography = unpackObjects(snapshot.paragraphStyles).filter(function (item) { return item && validName(item.name) && item.id; });
+    const rawColors = unpackObjects(snapshot.colors).filter(function (item) { return item && validName(item.name); });
     const uniqueStyles = uniqueNamedObjects(rawTypography);
     const uniqueColors = uniqueNamedObjects(rawColors);
     const typography = uniqueStyles.items;
-    const fontAssets = array(snapshot.fonts);
+    const fontAssets = unpackObjects(snapshot.fonts);
     const colors = uniqueColors.items;
     const stylesById = objectMap(typography);
     const fontsById = objectMap(fontAssets);
@@ -473,9 +481,8 @@ await (async function () {
   }
 
   function importColor(doc, object, useRgb, useCmyk) {
-    // hex is the authoritative RGB representation in the DesignVault snapshot; fall
-    // back to an rgb array or a legacy value only when hex is missing.
-    const rgbValue = parseHex(object.hex) || parseRgb(object.rgb) || parseHex(object.value) || parseRgb(object.value);
+    // Prefer explicit RGB, then CMYK; HEX is a fallback RGB representation.
+    const rgbValue = parseRgb(object.rgb) || parseHex(object.hex);
     const cmykValue = parseCmyk(object.cmyk);
     const hasRgb = useRgb && rgbValue;
     const hasCmyk = useCmyk && cmykValue;

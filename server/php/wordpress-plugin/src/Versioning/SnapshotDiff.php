@@ -27,7 +27,7 @@ final class SnapshotDiff {
             $byId = array();
             foreach ($items as $item) {
                 if (!is_array($item)) { continue; }
-                ksort($item);
+                self::sortRecursive($item);
                 $byId[(string) ($item['id'] ?? '')] = $item;
             }
             ksort($byId);
@@ -54,7 +54,7 @@ final class SnapshotDiff {
             foreach ($oldById as $id => $obj) {
                 if (!isset($newById[$id])) { $removed[] = $obj; continue; }
                 $fields = self::fieldChanges($obj, $newById[$id]);
-                if ($fields) { $changed[] = array('id' => $id, 'name' => $newById[$id]['name'] ?? $id, 'fields' => $fields); }
+                if ($fields) { $changed[] = array('id' => $id, 'name' => self::objectName($newById[$id]), 'fields' => $fields); }
             }
             $result[$cat] = array('added' => $added, 'removed' => $removed, 'changed' => $changed);
         }
@@ -96,11 +96,14 @@ final class SnapshotDiff {
     }
 
     private static function nameOf($cat, $obj) {
+        $p = isset($obj['properties']) && is_array($obj['properties']) ? $obj['properties'] : array();
         if ($cat === 'fonts') {
-            return trim(((string) ($obj['family'] ?? '')) . ' ' . ((string) ($obj['style'] ?? ''))) ?: (string) ($obj['id'] ?? '');
+            return trim(((string) ($p['family'] ?? '')) . ' ' . ((string) ($p['style'] ?? ''))) ?: (string) ($obj['id'] ?? '');
         }
-        return (string) ($obj['name'] ?? ($obj['id'] ?? ''));
+        return (string) ($p['name'] ?? ($obj['id'] ?? ''));
     }
+
+    private static function objectName($obj) { return self::nameOf(($obj['type'] ?? '') === 'font' ? 'fonts' : '', $obj); }
 
     private static function valueString($value) {
         if (is_array($value)) { return implode(' ', array_map('strval', $value)); }
@@ -118,13 +121,21 @@ final class SnapshotDiff {
 
     private static function fieldChanges($before, $after) {
         $fields = array();
+        $before = isset($before['properties']) && is_array($before['properties']) ? $before['properties'] : array();
+        $after = isset($after['properties']) && is_array($after['properties']) ? $after['properties'] : array();
         $keys = array_unique(array_merge(array_keys($before), array_keys($after)));
         foreach ($keys as $key) {
-            if ($key === 'id') { continue; }
+            if ($key === 'type') { continue; }
             $a = $before[$key] ?? null;
             $b = $after[$key] ?? null;
             if ($a !== $b) { $fields[$key] = array('from' => $a, 'to' => $b); }
         }
         return $fields;
+    }
+
+    private static function sortRecursive(&$value) {
+        if (!is_array($value)) { return; }
+        foreach ($value as &$item) { self::sortRecursive($item); }
+        unset($item); ksort($value);
     }
 }

@@ -50,6 +50,10 @@ final class RestController {
         register_rest_route('designvault/v1', '/repositories/' . self::ID . '/fonts', array(
             'methods' => 'POST', 'callback' => array(__CLASS__, 'upload_font'), 'permission_callback' => array(__CLASS__, 'write_permission'),
         ));
+        register_rest_route('designvault/v1', '/repositories/' . self::ID . '/media', array(
+            array('methods' => 'GET', 'callback' => array(__CLASS__, 'list_media'), 'permission_callback' => array(__CLASS__, 'read_permission')),
+            array('methods' => 'POST', 'callback' => array(__CLASS__, 'upload_resource'), 'permission_callback' => array(__CLASS__, 'write_permission')),
+        ));
         register_rest_route('designvault/v1', '/repositories/' . self::ID . '/tokens', array(
             'methods' => 'POST', 'callback' => array(__CLASS__, 'create_token'), 'permission_callback' => array(__CLASS__, 'admin_permission'),
         ));
@@ -119,11 +123,10 @@ final class RestController {
 
     // --- Linear versioning (spec §2, §9) ---------------------------------
 
-    /** Ensure an initial version exists, migrating legacy branch objects once. */
+    /** Ensure an initial empty version exists when a repository is first read. */
     private static function ensure_versions($repository_id) {
         $service = self::version_service();
-        $legacy = self::service()->legacy_objects($repository_id);
-        $service->ensureInitial($repository_id, $legacy);
+        $service->ensureInitial($repository_id);
         return $service;
     }
 
@@ -224,6 +227,8 @@ final class RestController {
         }
         if (is_wp_error($attachment_id)) { return self::error('font_upload_failed', 'WordPress could not store the font in the media library.', 500); }
         update_post_meta($attachment_id, '_designvault_repository_id', $repo['id']);
+        update_post_meta($attachment_id, '_designvault_media_kind', 'font');
+        wp_set_object_terms($attachment_id, 'DesignVault Fonts', 'designvault_media_category', false);
 
         $base = sanitize_text_field(pathinfo($file['name'], PATHINFO_FILENAME));
         $family = preg_replace('/[-_ ]*(?:regular|book|medium|semibold|demibold|bold|black|light|thin|italic|oblique)(?:[-_ ]*(?:italic|oblique))?$/i', '', $base);
@@ -238,6 +243,42 @@ final class RestController {
             'size' => (int) $file['size'],
             'storageRef' => (string) $attachment_id,
         )), 201);
+    }
+
+    public static function list_media($request) {
+        $repo = self::service()->get($request['id']);
+        $kind = sanitize_key((string) $request->get_param('kind'));
+        if (!in_array($kind, array('font', 'resource'), true)) { return self::error('invalid_media_kind', 'Choose font or resource media.', 400); }
+        $ids = get_posts(array('post_type'=>'attachment','post_status'=>'inherit','posts_per_page'=>-1,'fields'=>'ids','meta_query'=>array(
+            array('key'=>'_designvault_repository_id','value'=>$repo['id']), array('key'=>'_designvault_media_kind','value'=>$kind),
+        ),'orderby'=>'date','order'=>'DESC'));
+        $media = array();
+        foreach ($ids as $id) {
+            $url = wp_get_attachment_url($id); if (!$url) { continue; }
+            $path = get_attached_file($id);
+            $media[] = array('id'=>(string)$id,'title'=>get_the_title($id),'fileName'=>$path ? basename($path) : basename((string)parse_url($url, PHP_URL_PATH)), 'mimeType'=>(string)get_post_mime_type($id),'url'=>$url);
+        }
+        return self::success(array('media'=>$media));
+    }
+
+    public static function upload_resource($request) {
+        $repo = self::service()->get($request['id']); $files=$request->get_file_params(); $file=$files['file']??null;
+        if (!$file || !empty($file['error']) || empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) { return self::error('upload_error','Select a valid file and try again.',400); }
+        if ((int)$file['size'] > 50*1024*1024) { return self::error('file_too_large','Resources must be smaller than 50 MB.',413); }
+        $extension=strtolower(pathinfo($file['name'],PATHINFO_EXTENSION));
+        $allowed=array('png','jpg','jpeg','gif','webp','pdf');
+        if (!in_array($extension,$allowed,true)) { return self::error('invalid_resource','Use an image or PDF file.',400); }
+        require_once ABSPATH.'wp-admin/includes/file.php'; require_once ABSPATH.'wp-admin/includes/image.php'; require_once ABSPATH.'wp-admin/includes/media.php';
+        $attachment_id=media_handle_sideload($file,0,sanitize_text_field(pathinfo($file['name'],PATHINFO_FILENAME)));
+        if (is_wp_error($attachment_id)) { return self::error('resource_upload_failed','WordPress could not store the resource in the media library.',500); }
+        update_post_meta($attachment_id,'_designvault_repository_id',$repo['id']); update_post_meta($attachment_id,'_designvault_media_kind','resource');
+        wp_set_object_terms($attachment_id, 'DesignVault Assets', 'designvault_media_category', false);
+        return self::success(array('media'=>self::present_media($attachment_id)),201);
+    }
+
+    private static function present_media($id) {
+        $url=wp_get_attachment_url($id);$path=get_attached_file($id);
+        return array('id'=>(string)$id,'title'=>get_the_title($id),'fileName'=>$path?basename($path):'','mimeType'=>(string)get_post_mime_type($id),'url'=>(string)$url);
     }
 
     // --- Tokens (administrator only) -------------------------------------

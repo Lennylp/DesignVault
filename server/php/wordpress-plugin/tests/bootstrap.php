@@ -15,3 +15,4 @@ if (!function_exists('wp_json_encode')) {
 require_once __DIR__ . '/../src/Versioning/Ids.php';
 require_once __DIR__ . '/../src/Versioning/SnapshotDiff.php';
 require_once __DIR__ . '/../src/Versioning/Validator.php';
+require_once __DIR__ . '/../src/Versioning/TokenSecret.php';

@@ -1,0 +1,122 @@
+import type { DesignSystem } from './types'
+
+export type ImportedObject = { id: string; type: 'color'|'font'|'paragraphStyle'|'resource'; name: string; value: unknown }
+export type ConflictChoice = 'update' | 'skip'
+
+function attr(node: Element, ...names: string[]) { for (const name of names) { const value = node.getAttribute(name); if (value) return value } return '' }
+function stable(prefix: string, value: string) { return `${prefix}-${value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'}` }
+function blank(): DesignSystem { return { colors: [], fonts: [], paragraphStyles: [], resources: [] } }
+function validSystem(value: any): value is DesignSystem {
+  return value && Array.isArray(value.colors) && Array.isArray(value.fonts) && Array.isArray(value.paragraphStyles) && Array.isArray(value.resources)
+    && [...value.colors.map((item:any)=>[item,'color']),...value.fonts.map((item:any)=>[item,'font']),...value.paragraphStyles.map((item:any)=>[item,'paragraphStyle']),...value.resources.map((item:any)=>[item,'resource'])]
+      .every(([item,type]:any[])=>item&&item.type===type&&typeof item.id==='string'&&item.properties&&typeof item.properties==='object'&&!Array.isArray(item.properties))
+}
+function readJson(text: string): DesignSystem {
+  const parsed = JSON.parse(text)
+  const system = parsed?.system ?? parsed?.snapshot ?? parsed
+  if (!validSystem(system)) throw new Error('JSON muss colors, fonts und paragraphStyles als Arrays enthalten.')
+  const result = blank()
+  for (const key of ['colors', 'fonts', 'paragraphStyles', 'resources'] as const) (result[key] as any[]) = [...system[key]]
+  return result
+}
+function cssColor(value: string): { hex: string } | null {
+  const m = value.trim().match(/^#([\da-f]{3}|[\da-f]{6})$/i)
+  if (m) { const h = m[1].length === 3 ? [...m[1]].map(c => c + c).join('') : m[1]; return { hex: `#${h.toUpperCase()}` } }
+  const rgb = value.match(/^rgb\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)\s*\)$/i)
+  if (rgb) { const channels = rgb.slice(1).map(Number); if (channels.every(n => n <= 255)) return { hex: `#${channels.map(n => n.toString(16).padStart(2,'0')).join('').toUpperCase()}` } }
+  return null
+}
+function readCss(text: string): DesignSystem {
+  const result = blank(); const names = new Set<string>()
+  for (const m of text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);?/g)) {
+    const color = cssColor(m[2]); if (!color) continue
+    const name = m[1].replace(/^--/, '').replace(/-/g, ' '); const id = stable('color', m[1].slice(2))
+    if (names.has(id)) continue; names.add(id)
+    result.colors.push({ id, type:'color', properties:{ name, ...color } })
+  }
+  if (!result.colors.length) throw new Error('Keine unterstützten CSS-Farbwerte gefunden.')
+  return result
+}
+
+async function unzipEntries(file: File): Promise<Map<string,string>> {
+  const bytes = new Uint8Array(await file.arrayBuffer()); const view = new DataView(bytes.buffer); let end = -1
+  for (let p = Math.max(0, bytes.length - 65557); p + 4 <= bytes.length; p++) if (view.getUint32(p, true) === 0x06054b50) end = p
+  if (end < 0) throw new Error('Die IDML-Datei ist kein gültiges ZIP-Archiv.')
+  const count = view.getUint16(end + 10, true); let pos = view.getUint32(end + 16, true); const entries = new Map<string,string>(); const decoder = new TextDecoder()
+  for (let i=0; i<count; i++) {
+    if (view.getUint32(pos, true) !== 0x02014b50) throw new Error('IDML-ZIP-Verzeichnis ist beschädigt.')
+    const method = view.getUint16(pos+10,true), compressed = view.getUint32(pos+20,true), nameLen=view.getUint16(pos+28,true), extraLen=view.getUint16(pos+30,true), commentLen=view.getUint16(pos+32,true), local=view.getUint32(pos+42,true)
+    const name=decoder.decode(bytes.slice(pos+46,pos+46+nameLen)); const localName=view.getUint16(local+26,true), localExtra=view.getUint16(local+28,true); const start=local+30+localName+localExtra
+    if (/^(Resources\/.*\.xml|designmap\.xml)$/i.test(name)) {
+      const data=bytes.slice(start,start+compressed); let content: Uint8Array
+      if (method===0) content=data
+      else if (method===8 && typeof DecompressionStream !== 'undefined') {
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat))
+        content = new Uint8Array(await new Response(stream).arrayBuffer())
+      } else throw new Error('Dieses IDML-Kompressionsverfahren wird in diesem Browser nicht unterstützt.')
+      entries.set(name, decoder.decode(content))
+    }
+    pos += 46+nameLen+extraLen+commentLen
+  }
+  return entries
+}
+async function readIdml(file: File): Promise<DesignSystem> {
+  const entries=await unzipEntries(file), result=blank(); const parser=new DOMParser()
+  for (const text of entries.values()) {
+    const doc=parser.parseFromString(text,'application/xml'); if (doc.querySelector('parsererror')) continue
+    for (const node of Array.from(doc.getElementsByTagName('*'))) {
+      const tag=node.localName, name=attr(node,'Name','name'); if (!name) continue
+      if (/Color$/i.test(tag) && !/ColorGroup/i.test(tag) && !/Registration|Paper|None/i.test(name)) {
+        const model=attr(node,'space','ColorSpace').toUpperCase(), raw=attr(node,'colorValue','ColorValue').trim().split(/[\s,]+/).map(Number); let rgb: number[]|null=null
+        if (model.includes('RGB') && raw.length>=3 && raw.slice(0,3).every(n=>Number.isFinite(n))) rgb=raw.slice(0,3).map(n=>Math.max(0,Math.min(255,Math.round(n))))
+        if (model.includes('CMYK') && raw.length>=4 && raw.slice(0,4).every(n=>Number.isFinite(n))) { const [c,m,y,k]=raw.slice(0,4).map(n=>n/100); rgb=[c,m,y].map(v=>Math.round(255*(1-v)*(1-k))) }
+        if (rgb) result.colors.push({ id:stable('color',attr(node,'Self')||name), type:'color', properties:{ name, hex:`#${rgb.map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase()}`, ...(model.includes('CMYK')?{cmyk:raw.slice(0,4)}:{}) } })
+      }
+    }
+  }
+  if (!result.colors.length && !result.paragraphStyles.length) throw new Error('In der IDML-Datei wurden keine unterstützten Farben oder Absatzformate gefunden.')
+  return result
+}
+
+export async function parseImport(file: File): Promise<DesignSystem> {
+  const ext=file.name.split('.').pop()?.toLowerCase()
+  if (ext==='json') return readJson(await file.text())
+  if (ext==='css') return readCss(await file.text())
+  if (ext==='idml') return readIdml(file)
+  throw new Error('Unterstützt werden IDML, JSON und CSS.')
+}
+export function objectsOf(system: DesignSystem): ImportedObject[] {
+  const out: ImportedObject[]=[]
+  for (const category of ['colors','fonts','paragraphStyles','resources'] as const) for (const value of system[category] as any[]) out.push({id:value.id,type:value.type,name:value.properties.name||value.properties.family||value.id,value})
+  return out
+}
+export function mergeImport(existing: DesignSystem, incoming: DesignSystem, selectedIds: string[], choices: Record<string, ConflictChoice>) {
+  const selected=new Set(selectedIds), next:DesignSystem={...existing}, counts={added:0,skipped:0,updated:0}
+  for (const type of ['colors','fonts','paragraphStyles','resources'] as const) {
+    const values=[...existing[type]] as any[]
+    const objectType={colors:'color',fonts:'font',paragraphStyles:'paragraphStyle',resources:'resource'}[type]
+    for (const item of objectsOf(incoming).filter(entry=>entry.type===objectType&&selected.has(entry.id))) {
+      const index=values.findIndex(value=>value.id===item.id)
+      if(index<0){values.push(item.value);counts.added++;continue}
+      if(JSON.stringify(values[index])===JSON.stringify(item.value)){counts.skipped++;continue}
+      if(choices[item.id]==='update'){values[index]=item.value;counts.updated++}else counts.skipped++
+    }
+    ;(next as any)[type]=values
+  }
+  return { system:next, ...counts }
+}
+export function exportCss(system: DesignSystem): string {
+  const rows=system.colors.flatMap(c=>{const hex=String(c.properties.hex||'');if(/^#[\da-f]{6}$/i.test(hex))return [`  --${c.id.replace(/[^\w-]/g,'-')}: ${hex};`];return []})
+  return `:root {\n${rows.join('\n')}\n}\n`
+}
+export function vaultFilename(name: string, extension: 'json'|'css'): string {
+  const safe=name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').trim().slice(0,120) || 'DesignVault'
+  return `${safe}.${extension}`
+}
+export function exportJson(repository: { id: string; name: string; url: string }, version: number, system: DesignSystem): string {
+  return JSON.stringify({
+    format: 'designvault', formatVersion: 1,
+    repository: { id: repository.id, name: repository.name, url: repository.url },
+    version, system,
+  }, null, 2)
+}

@@ -34,6 +34,7 @@ final class Installer {
             repository_id char(36) NOT NULL,
             name varchar(190) NOT NULL,
             token_hash char(64) NOT NULL,
+            token_ciphertext varchar(512) NULL,
             permission varchar(8) NOT NULL,
             created_at datetime NOT NULL,
             revoked_at datetime NULL,

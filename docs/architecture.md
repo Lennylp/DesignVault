@@ -1,29 +1,29 @@
 # Architecture
 
-## Boundaries
+## Components
 
-The web client depends only on the JSON contract in `api.yaml`. It knows neither WordPress routes nor PHP types. The WordPress adapter translates HTTP requests into small domain/repository operations; domain values and API response shapes are plain PHP data. A future Node.js server can implement the same paths, payloads, status codes, and error envelope without changing the client.
+- `server/php/wordpress-plugin`: WordPress REST adapter, token authentication, repository and immutable version storage, snapshot validation.
+- `web-client`: React/TypeScript editor. It calls the REST contract and contains browser-side import/export format adapters in `src/importExport.ts`.
+- `plugins/InDesign/DesignVault.idjs`: standalone read-only UXP script for InDesign.
 
-The plugin is organized into `Api` (route registration, input validation, auth), `Domain` (repository rules), and `Infrastructure` (wpdb-backed persistence and migrations). WordPress is kept at the HTTP/persistence edges.
+The implemented version model is linear: a repository contains ordered, immutable full snapshots. It has no branches, merge operation, draft state, or generic object endpoint. Saves validate the complete snapshot and append one version only when data changed.
 
-## Data and identity
+## Data and access
 
-Repositories receive opaque UUIDs and a separate public slug suitable for links. The link is an identifier only. Access requires a repository-scoped token. Tokens are generated from cryptographic randomness, returned once, and stored as SHA-256 hashes. Authorization uses constant-time hash comparison, checks revocation and `read`/`write` scope, and never reads credentials from query parameters.
+Snapshots have `colors`, `fonts`, `paragraphStyles`, and `resources` arrays. Every item has `{ id, type, properties }`; optional properties are omitted until set. Colors require only a name and may define RGB, CMYK, HEX, Pantone, or RAL independently. Clients may supply display defaults for absent properties without persisting them. Object IDs are stable references. The backend validates IDs and set cross references before storing a new version. Tokens are repository-scoped and sent in the Authorization bearer header. READ tokens access read routes; READ-AND-WRITE tokens additionally access version saves, restore, and font upload. Administrator routes manage repositories and tokens.
 
-Migrations create repository, token, and branch tables. Each repository starts with a `main` branch at version `0.1`. Each branch stores its own object snapshot and version; creating a branch copies the source branch snapshot. Object saves increment the final numeric version component. Repository ownership is the creating WordPress user's ID, while API tokens provide client access independent of a WordPress session.
+Token authentication uses a SHA-256 hash. To support an administrator's later copy action, the secret is also stored as authenticated AES-256-GCM ciphertext using a key derived from the WordPress auth salt; plaintext is never stored. Tokens created before this migration have no ciphertext and cannot be recovered, so the admin offers a confirmed replace-and-copy action that revokes the old token and issues a new one. Changing WordPress authentication salts makes encrypted token copies unavailable, while hash-based authentication remains functional.
 
-## API
+The client uses the existing version endpoint for imports: format adapters parse files into the snapshot shape, the review UI compares objects by ID, and the user confirms the complete merged snapshot. No new server endpoint or storage model is introduced.
 
-API success responses use `{ "data": ... }`; API errors use `{ "error": { "code": ..., "message": ..., "details": ... } }`. Object reads, writes, and exports accept a `branch` query parameter and default to `main`. JSON and CSS exports include the selected branch's current version. The import endpoint accepts IDML paragraph styles and WOFF/WOFF2/TTF/OTF font files. CSS and Markdown palettes are parsed in the web client and saved through the object endpoint.
+## File adapters
 
-Repository and token creation/revocation are administrator-only. The token-only `GET /session` route resolves the repository and permission from a repository-scoped bearer token. Other repository reads require `read` or `write`; object changes, branch creation, and imports require a `write` token. The client retains the token in memory only. Full commit history, branch merging, and diffs are not implemented.
+JSON preserves the supported snapshot categories and IDs. CSS currently imports and exports color custom properties with HEX or `rgb()` values. IDML reads RGB and CMYK color definitions from the ZIP/XML package; the web import does not extract paragraph styles or embedded assets. The InDesign client can apply paragraph properties present in a snapshot, including point size, leading, justification, tracking, indents, spacing, hyphenation, keep options, rules, shading, borders, list settings, and direction. The editor exposes common optional paragraph properties and preserves additional properties imported in JSON. Adding another format should introduce a parser/serializer that maps to `DesignSystem`, leaving API persistence unchanged.
 
-## Typography and font assets
+## Adobe integration
 
-Typography remains a normal branch object with a stable object ID and InDesign-oriented fields. `fontAssetId`, `basedOn`, and `nextStyle` refer to object IDs in the same branch snapshot; writes reject dangling or incorrectly typed references and cycles in `basedOn`. Existing typography fields such as `family`, `weight`, and `value` remain readable for compatibility. Font files use the existing WordPress media storage and are represented by `fontAsset` objects with family, style, format, MIME type, file size, storage reference, upload time, and SHA-256 metadata. Existing font imports stored as `asset` objects remain visible and readable.
+- InDesign uses one `.idjs` UXP file, reads the API over HTTPS, and applies colors and paragraph styles. It can copy font files but does not activate fonts in the current session.
+- Photoshop uses one `.psjs` UXP file (Photoshop 23.5+), reads colors over HTTPS with a READ token, and sets a selected value as the foreground color. It does not write into the document or swatch list.
+- Illustrator uses one `.jsx` ExtendScript file to import RGB colors from an exported DesignVault JSON file into document swatches. Illustrator's supported ExtendScript Socket API provides raw TCP rather than HTTPS, so this script does not send bearer tokens or call the API directly.
 
-Read-only clients use `GET /repositories/{id}/typography` and `GET /repositories/{id}/font-assets`, with the same bearer token and optional `branch` parameter as `/objects`. These endpoints return the complete typed objects with branch and version metadata; the file URL/storage reference remains the asset download reference. The web workspace currently exposes Colors, Paragraph styles, and Font assets as separate sections.
-
-## WordPress admin
-
-The plugin adds a **DesignVault** submenu beneath **Comments**. Repository creation and updates use the same `RepositoryService` and `RepositoryStore` as the REST API. Archiving is a reversible timestamp on the repository record; permanent deletion removes its tokens, branch snapshots, repository row, and imported font attachments owned by that repository. Token secrets remain hash-only and are revealed once at generation.
+All three files are standalone with no installed code dependencies. UXP script extensions are host-specific; Photoshop's native UXP script extension is `.psjs`. Adobe's [Illustrator UXP migration timeline](https://developer.adobe.com/uxp/migration-center/) puts public beta after its private beta phase, so the current JSX host API is used. Google applications are out of scope.

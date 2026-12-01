@@ -1,85 +1,52 @@
-# DesignVault API (linear model)
+# REST API
 
-Base: `/wp-json/designvault/v1`. All requests authenticate with a repository
-token as `Authorization: Bearer <token>` (never in the URL). Responses use
-`{ "data": … }` on success and `{ "error": { code, message, details } }` on
-failure. Read tokens may read; write tokens may save, restore and upload fonts.
+Base path: `/wp-json/designvault/v1`. Requests mit Repository-Token senden `Authorization: Bearer <token>`. Erfolgsantworten enthalten `{ "data": ... }`, Fehler `{ "error": { "code", "message", "details" } }`.
 
-The model is **linear and immutable**: a repository has one current version and a
-chronological history of full, unchangeable snapshots. There are no branches,
-merges or drafts.
+## Tatsächlich registrierte Endpunkte
 
-## Design-system snapshot
+| Methode | Pfad | Zugriff | Zweck |
+|---|---|---|---|
+| GET | `/session` | gültiges Token | Repository und Tokenberechtigung auflösen |
+| GET | `/repositories/{id}` | READ | Repository-Metadaten |
+| GET | `/repositories/{id}/latest` | READ | aktuellen vollständigen Snapshot lesen |
+| GET | `/repositories/{id}/versions` | READ | Versionsliste |
+| GET | `/repositories/{id}/versions/{version}` | READ | Snapshot einer Version |
+| GET | `/repositories/{id}/versions/compare?a={a}&b={b}` | READ | Unterschiede nach stabilen IDs |
+| POST | `/repositories/{id}/versions` | READ-AND-WRITE | vollständigen Snapshot validieren und als neue Version speichern |
+| POST | `/repositories/{id}/versions/{version}/restore` | READ-AND-WRITE | historischen Snapshot als neue Version wiederherstellen |
+| POST | `/repositories/{id}/fonts` | READ-AND-WRITE | Fontdatei hochladen |
+| GET | `/repositories/{id}/media?kind=font\|resource` | READ | Medien aus diesem Vault auflisten |
+| POST | `/repositories/{id}/media` | READ-AND-WRITE | Bild- oder PDF-Ressource hochladen |
+| POST | `/repositories` | WordPress-Admin | Repository erstellen |
+| POST | `/repositories/{id}/tokens` | WordPress-Admin | Token ausstellen |
+| DELETE | `/repositories/{id}/tokens/{token_id}` | WordPress-Admin | Token widerrufen |
+
+Es gibt keine Branches. Das Modell speichert lineare, unveränderliche Versionen vollständiger Snapshots. Ein unveränderter Snapshot erzeugt keine neue Version.
+
+## Snapshot
 
 ```json
 {
-  "colors": [
-    { "id": "color-kundenblau", "name": "MeinKundenBlau",
-      "hex": "#1450A0", "rgb": [20, 80, 160], "cmyk": [100, 80, 0, 10], "pantone": "300 C", "ral": "RAL 5015" }
-  ],
-  "fonts": [
-    { "id": "font-arial-bold", "family": "Arial", "style": "Bold",
-      "postscriptName": "Arial-BoldMT", "file": "https://…/arial-bold.ttf" }
-  ],
-  "paragraphStyles": [
-    { "id": "ps-h1", "name": "Ueberschrift_H1", "fontId": "font-arial-bold",
-      "pointSize": 24, "leading": 28, "colorId": "color-kundenblau",
-      "basedOnId": null, "nextStyleId": "ps-fliesstext" }
-  ],
-  "resources": [
-    { "id": "resource-brand-assets", "name": "Brand assets", "type": "link",
-      "url": "https://example.com/brand-assets", "description": "Shared brand files" }
-  ]
+  "system": {
+    "colors": [{ "id": "color-brand", "type": "color", "properties": { "name": "Brand", "rgb": [20, 80, 160] } }],
+    "fonts": [],
+    "paragraphStyles": [],
+    "resources": []
+  },
+  "comment": "optional"
 }
 ```
 
-- Ids are stable (`color-…`, `font-…`, `ps-…`); names are display-only and may
-  change without breaking references.
-- A color carries HEX, RGB, CMYK, Pantone and RAL as independent values. The web
-  client can manually convert HEX to CMYK or CMYK to HEX on request; this standard
-  conversion has no ICC profile and can differ from print results. At least one
-  representation must be present.
-- `hex` is optional for older snapshots; the web client derives a display HEX
-  from RGB when the field is absent.
-- `resources` is optional for older snapshots and defaults to an empty list. Each
-  resource has a name, `link` or `image` type, an HTTP(S) URL and an optional description.
-- Paragraph styles reference a font (`fontId`), a color (`colorId`) and optionally
-  other styles (`basedOnId`, `nextStyleId`), all by id.
+Unterstützte Kategorien sind `colors`, `fonts`, `paragraphStyles` und `resources`. Jedes Objekt hat die Form `{ "id", "type", "properties" }`; optionale Eigenschaften werden nur gespeichert, wenn sie gesetzt sind. Farben benötigen nur `properties.name`; Farbwerte wie `rgb`, `cmyk`, `hex`, `pantone` und `ral` sind optional. Absatzformate benötigen nur einen Namen; Referenzen und Typografie-Eigenschaften sind optional. Fehlende Werte dürfen Clients für die Anzeige mit Standardwerten darstellen, ohne sie in den Snapshot zu schreiben. IDs sind die Identität der Objekte. Das Backend validiert gesetzte Referenzen und Zyklen. Die genaue Feldvalidierung befindet sich in `src/Versioning/Validator.php`.
 
-## Endpoints
+Beim Speichern liefert das Backend `201` mit `status: saved`, `200` mit `status: unchanged` oder `422` mit `validation_error`. Schreibberechtigungen werden auf dem Server durch den Bearer-Token geprüft.
 
-| Method | Path | Access | Purpose |
-|---|---|---|---|
-| GET | `/session` | token | Resolve the token's repository and permission |
-| GET | `/repositories/{id}` | read | Repository metadata |
-| GET | `/repositories/{id}/latest` | read | Current version (with full snapshot) |
-| GET | `/repositories/{id}/versions` | read | Chronological version list (metadata) |
-| GET | `/repositories/{id}/versions/{n}` | read | One version (with full snapshot) |
-| POST | `/repositories/{id}/versions` | write | Save the current system as a new version |
-| POST | `/repositories/{id}/versions/{n}/restore` | write | Save version n's content as a new version |
-| GET | `/repositories/{id}/versions/compare?a=&b=` | read | Diff two versions by stable id |
-| POST | `/repositories/{id}/fonts` | write | Upload one font file (multipart `file`) |
-| POST | `/repositories` | WP admin | Create a repository |
-| POST | `/repositories/{id}/tokens` | WP admin | Issue a read/write token |
-| DELETE | `/repositories/{id}/tokens/{tokenId}` | WP admin | Revoke a token |
+## Dateiaustausch und Adobe-Skripte
 
-### Save a version — `POST …/versions`
+Der Webclient importiert DesignVault-JSON, CSS Custom Properties (HEX und `rgb()`) sowie IDML-RGB/CMYK-Farben. Importierte Objekte werden gegen den aktuell geladenen Snapshot nach ID verglichen. Identische Daten bleiben unverändert; abweichende IDs erfordern pro Konflikt eine explizite Auswahl zwischen Überspringen und Aktualisieren. Der bestätigte Snapshot wird mit einem einzigen POST gespeichert und erzeugt bei tatsächlicher Änderung eine Version.
 
-Body: `{ "system": { colors, fonts, paragraphStyles, resources? }, "comment": "optional" }`.
-The server validates, compares with the latest version and:
+JSON- und CSS-Exporte werden im Browser aus dem geladenen Snapshot erstellt; dafür existieren keine separaten Server-Endpunkte. CSS enthält die gültigen HEX-Farbwerte. Die IDML-Unterstützung importiert derzeit keine Schrift-, Absatzformat- oder Asset-Daten.
 
-- **unchanged** → `200 { "status": "unchanged", "message": … }` (no new version).
-- **invalid** → `422 { error.code: "validation_error", error.details.errors: [ { field, objectId, message } ] }`.
-- **saved** → `201 { "status": "saved", "version": { version, createdAt, changeDescription, comment, snapshot } }`.
+Das InDesign- und Photoshop-UXP-Skript ruft `/session` und anschließend `/repositories/{id}/latest` mit einem READ-Bearer-Token auf. Medien werden mit `_designvault_repository_id` und Medientyp markiert und in der WordPress-Mediathek den Kategorien „DesignVault Fonts“ oder „DesignVault Assets“ zugeordnet. Beim endgültigen Löschen eines Vaults löscht das Plugin dessen markierte Medien ebenfalls. Das Illustrator-ExtendScript importiert lokal ausgewählte JSON-Exporte und sendet keine API-Anfrage, weil seine native Socket-API keine TLS-Verbindung ermöglicht.
 
-The change description is generated automatically (e.g. `MeinKundenBlau CMYK:
-100 80 0 10 → 100 70 0 5`, `Font Arial Bold hinzugefügt`); the user comment is a
-separate field. No author is recorded — DesignVault has no accounts.
-
-### Validation (spec §7)
-
-A save is rejected (no version written) when a paragraph style references a
-missing font or color, `basedOnId`/`nextStyleId` point to a missing style, a
-`basedOnId` chain forms a cycle, a color has no representation or has an invalid
-HEX value, a resource has no name or valid HTTP(S) URL, or a font has no file.
-Validation runs in the backend.
+Ein JSON-Dateiexport enthält `formatVersion: 1` als Schemaformatversion und `version` als tatsächliche Vault-Version. Die Metadaten enthalten Repository-ID, -Name und -URL, aber niemals ein Zugriffstoken.
