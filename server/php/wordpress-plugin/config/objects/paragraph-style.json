@@ -1,0 +1,189 @@
+{
+  "paragraphStyle": {
+    "category": "paragraphStyles",
+    "label": "Absatzformate",
+    "singularLabel": "Absatzformat",
+    "required": [
+      "name"
+    ],
+    "displayName": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "type": "text",
+        "required": true,
+        "labelKey": "name"
+      },
+      "fontId": {
+        "type": "reference",
+        "targetType": "font",
+        "labelKey": "font"
+      },
+      "pointSize": {
+        "type": "number",
+        "initial": 12,
+        "labelKey": "sizePt"
+      },
+      "leading": {
+        "type": "numberOrAuto",
+        "initial": "auto",
+        "labelKey": "leading"
+      },
+      "colorId": {
+        "type": "reference",
+        "targetType": "color",
+        "labelKey": "color"
+      },
+      "basedOnId": {
+        "type": "reference",
+        "targetType": "paragraphStyle",
+        "labelKey": "basedOn"
+      },
+      "nextStyleId": {
+        "type": "reference",
+        "targetType": "paragraphStyle",
+        "labelKey": "nextStyle"
+      },
+      "fontStyle": {
+        "type": "text",
+        "initial": "Regular",
+        "labelKey": "fontStyle"
+      },
+      "capitalization": {
+        "type": "select",
+        "options": [
+          "normal",
+          "allCaps",
+          "smallCaps",
+          "titleCase",
+          "sentenceCase"
+        ],
+        "initial": "normal",
+        "labelKey": "capitalization"
+      },
+      "justification": {
+        "type": "select",
+        "options": [
+          "left",
+          "center",
+          "right",
+          "justify"
+        ],
+        "initial": "left",
+        "labelKey": "justification"
+      },
+      "tracking": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "tracking"
+      },
+      "horizontalScale": {
+        "type": "number",
+        "initial": 100,
+        "labelKey": "horizontalScale"
+      },
+      "verticalScale": {
+        "type": "number",
+        "initial": 100,
+        "labelKey": "verticalScale"
+      },
+      "underline": {
+        "type": "boolean",
+        "initial": false,
+        "labelKey": "underline"
+      },
+      "strikeThru": {
+        "type": "boolean",
+        "initial": false,
+        "labelKey": "strikethrough"
+      },
+      "baselineShift": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "baselineShift"
+      },
+      "leftIndent": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "leftIndent"
+      },
+      "rightIndent": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "rightIndent"
+      },
+      "firstLineIndent": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "firstLineIndent"
+      },
+      "lastLineIndent": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "lastLineIndent"
+      },
+      "spaceBefore": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "spaceBefore"
+      },
+      "spaceAfter": {
+        "type": "number",
+        "initial": 0,
+        "labelKey": "spaceAfter"
+      },
+      "keepWithNext": {
+        "type": "boolean",
+        "initial": false,
+        "labelKey": "keepWithNext"
+      },
+      "keepAllLinesTogether": {
+        "type": "boolean",
+        "initial": false,
+        "labelKey": "keepAllLinesTogether"
+      },
+      "hyphenation": {
+        "type": "boolean",
+        "initial": true,
+        "labelKey": "hyphenation"
+      },
+      "startParagraph": {
+        "type": "select",
+        "options": [
+          "anywhere",
+          "next_column",
+          "next_frame",
+          "next_page",
+          "next_odd_page",
+          "next_even_page"
+        ],
+        "initial": "anywhere",
+        "labelKey": "startParagraph"
+      },
+      "paragraphDirection": {
+        "type": "select",
+        "options": [
+          "left_to_right",
+          "right_to_left"
+        ],
+        "initial": "left_to_right",
+        "labelKey": "paragraphDirection"
+      },
+      "notes": {
+        "type": "textarea",
+        "initial": "",
+        "labelKey": "notes"
+      }
+    },
+    "labels": {
+      "en": "Paragraph styles"
+    },
+    "singularLabels": {
+      "en": "Paragraph style"
+    },
+    "labelKey": "sectionsParagraphStyles",
+    "singularLabelKey": "paragraphStyleSingular",
+    "auditLabel": "Absatzformat"
+  }
+}

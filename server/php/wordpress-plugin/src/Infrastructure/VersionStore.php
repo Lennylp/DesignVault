@@ -75,7 +75,7 @@ final class VersionStore {
 
     private function hydrate($row) {
         $snapshot = json_decode($row['snapshot'], true);
-        if (!is_array($snapshot)) { $snapshot = array('colors' => array(), 'fonts' => array(), 'paragraphStyles' => array()); }
+        if (!is_array($snapshot)) { $snapshot = \DesignVault\Domain\VersionService::emptySystem(); }
         return array(
             'version' => (int) $row['version'],
             'createdAt' => gmdate('c', strtotime($row['created_at'] . ' UTC')),

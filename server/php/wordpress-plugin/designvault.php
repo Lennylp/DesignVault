@@ -22,6 +22,7 @@ require_once __DIR__ . '/src/Versioning/Ids.php';
 require_once __DIR__ . '/src/Versioning/SnapshotDiff.php';
 require_once __DIR__ . '/src/Versioning/Validator.php';
 require_once __DIR__ . '/src/Versioning/TokenSecret.php';
+require_once __DIR__ . '/src/Versioning/ObjectSchema.php';
 require_once __DIR__ . '/src/Domain/RepositoryService.php';
 require_once __DIR__ . '/src/Domain/VersionService.php';
 require_once __DIR__ . '/src/Api/RestController.php';

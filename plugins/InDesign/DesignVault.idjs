@@ -188,16 +188,24 @@ await (async function () {
 
     options.setStatus("DesignVault-Daten werden geladen …", false);
     const id = encodeURIComponent(options.repository.id);
+    const schemaResponse = await apiGet(options.apiRoot + "/repositories/" + id + "/schema", options.token);
+    const objectTypes = schemaResponse && schemaResponse.schema && schemaResponse.schema.objectTypes;
+    if (!objectTypes) throw new Error("Die API hat kein gültiges Objektschema zurückgegeben.");
+    function categoryFor(type) { return objectTypes[type] && objectTypes[type].category; }
     const latest = await apiGet(options.apiRoot + "/repositories/" + id + "/latest", options.token);
     const version = latest.version;
     if (!version || !version.snapshot) throw new Error("Die API hat keinen gültigen aktuellen Snapshot zurückgegeben.");
     const snapshot = version.snapshot;
-    const rawTypography = unpackObjects(snapshot.paragraphStyles).filter(function (item) { return item && validName(item.name) && item.id; });
-    const rawColors = unpackObjects(snapshot.colors).filter(function (item) { return item && validName(item.name); });
+    const paragraphCategory = categoryFor("paragraphStyle");
+    const colorCategory = categoryFor("color");
+    const fontCategory = categoryFor("font");
+    if (!paragraphCategory || !colorCategory || !fontCategory) throw new Error("Das Serverschema enthält keine benötigten Typografie- und Farbtypen.");
+    const rawTypography = unpackObjects(snapshot[paragraphCategory]).filter(function (item) { return item && validName(item.name) && item.id; });
+    const rawColors = unpackObjects(snapshot[colorCategory]).filter(function (item) { return item && validName(item.name); });
     const uniqueStyles = uniqueNamedObjects(rawTypography);
     const uniqueColors = uniqueNamedObjects(rawColors);
     const typography = uniqueStyles.items;
-    const fontAssets = unpackObjects(snapshot.fonts);
+    const fontAssets = unpackObjects(snapshot[fontCategory]);
     const colors = uniqueColors.items;
     const stylesById = objectMap(typography);
     const fontsById = objectMap(fontAssets);
@@ -210,8 +218,8 @@ await (async function () {
     const neededFonts = fontAssets;
     const missingFonts = Object.keys(neededFontIds).filter(function (fontId) { return !fontsById[fontId]; });
     debug("Snapshot geladen", "Version: " + (version.version != null ? version.version : "?") +
-      "\nFarben: " + colors.length + " (Roh: " + array(snapshot.colors).length + ")" +
-      "\nAbsatzformate: " + typography.length + " (Roh: " + array(snapshot.paragraphStyles).length + ")" +
+      "\nFarben: " + colors.length + " (Roh: " + array(snapshot[colorCategory]).length + ")" +
+      "\nAbsatzformate: " + typography.length + " (Roh: " + array(snapshot[paragraphCategory]).length + ")" +
       "\nFonts: " + fontAssets.length);
 
     // Colors and paragraph styles are applied first, so they succeed even when the
@@ -482,7 +490,7 @@ await (async function () {
 
   function importColor(doc, object, useRgb, useCmyk) {
     // Prefer explicit RGB, then CMYK; HEX is a fallback RGB representation.
-    const rgbValue = parseRgb(object.rgb) || parseHex(object.hex);
+    const rgbValue = parseHex(object.hex);
     const cmykValue = parseCmyk(object.cmyk);
     const hasRgb = useRgb && rgbValue;
     const hasCmyk = useCmyk && cmykValue;

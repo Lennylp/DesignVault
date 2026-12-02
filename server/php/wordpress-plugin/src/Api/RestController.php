@@ -5,6 +5,7 @@ use DesignVault\Domain\RepositoryService;
 use DesignVault\Domain\VersionService;
 use DesignVault\Infrastructure\RepositoryStore;
 use DesignVault\Infrastructure\VersionStore;
+use DesignVault\Versioning\ObjectSchema;
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -22,6 +23,9 @@ final class RestController {
     private static function version_service() { return new VersionService(new VersionStore()); }
 
     public static function register_routes() {
+        register_rest_route('designvault/v1', '/repositories/' . self::ID . '/schema', array(
+            'methods' => 'GET', 'callback' => array(__CLASS__, 'get_object_schema'), 'permission_callback' => array(__CLASS__, 'token_permission'),
+        ));
         register_rest_route('designvault/v1', '/repositories', array(
             'methods' => 'POST', 'callback' => array(__CLASS__, 'create_repository'), 'permission_callback' => array(__CLASS__, 'admin_permission'),
         ));
@@ -98,6 +102,10 @@ final class RestController {
     }
 
     // --- Repository / session --------------------------------------------
+
+    public static function get_object_schema($request) {
+        return self::success(array('schema' => ObjectSchema::definition()));
+    }
 
     public static function open_session($request) {
         $repository = $request->get_param('_designvault_session');
@@ -249,9 +257,15 @@ final class RestController {
         $repo = self::service()->get($request['id']);
         $kind = sanitize_key((string) $request->get_param('kind'));
         if (!in_array($kind, array('font', 'resource'), true)) { return self::error('invalid_media_kind', 'Choose font or resource media.', 400); }
-        $ids = get_posts(array('post_type'=>'attachment','post_status'=>'inherit','posts_per_page'=>-1,'fields'=>'ids','meta_query'=>array(
-            array('key'=>'_designvault_repository_id','value'=>$repo['id']), array('key'=>'_designvault_media_kind','value'=>$kind),
-        ),'orderby'=>'date','order'=>'DESC'));
+        $query = array('post_type'=>'attachment','post_status'=>'inherit','posts_per_page'=>-1,'fields'=>'ids','orderby'=>'date','order'=>'DESC');
+        if ($kind === 'font') {
+            // Existing media-library fonts are selectable too; MIME filtering
+            // keeps images, portfolio work, and unrelated media out of the list.
+            $query['post_mime_type'] = array('font/woff','font/woff2','font/ttf','font/otf','application/font-woff','application/x-font-ttf','application/vnd.ms-opentype');
+        } else {
+            $query['meta_query'] = array(array('key'=>'_designvault_repository_id','value'=>$repo['id']),array('key'=>'_designvault_media_kind','value'=>'resource'));
+        }
+        $ids = get_posts($query);
         $media = array();
         foreach ($ids as $id) {
             $url = wp_get_attachment_url($id); if (!$url) { continue; }

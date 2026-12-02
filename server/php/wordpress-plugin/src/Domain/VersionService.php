@@ -4,6 +4,7 @@ namespace DesignVault\Domain;
 use DesignVault\Infrastructure\VersionStore;
 use DesignVault\Versioning\SnapshotDiff;
 use DesignVault\Versioning\Validator;
+use DesignVault\Versioning\ObjectSchema;
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -82,16 +83,15 @@ final class VersionService {
     }
 
     public static function emptySystem() {
-        return array('colors' => array(), 'fonts' => array(), 'paragraphStyles' => array(), 'resources' => array());
+        return ObjectSchema::emptySystem();
     }
 
     public static function normalize($system) {
-        return array(
-            'colors' => array_values(isset($system['colors']) && is_array($system['colors']) ? $system['colors'] : array()),
-            'fonts' => array_values(isset($system['fonts']) && is_array($system['fonts']) ? $system['fonts'] : array()),
-            'paragraphStyles' => array_values(isset($system['paragraphStyles']) && is_array($system['paragraphStyles']) ? $system['paragraphStyles'] : array()),
-            'resources' => array_values(isset($system['resources']) && is_array($system['resources']) ? $system['resources'] : array()),
-        );
+        $normalized = array();
+        foreach (array_keys(ObjectSchema::categories()) as $category) {
+            $normalized[$category] = array_values(isset($system[$category]) && is_array($system[$category]) ? $system[$category] : array());
+        }
+        return $normalized;
     }
 
 }

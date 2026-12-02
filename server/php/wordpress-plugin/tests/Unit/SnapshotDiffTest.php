@@ -33,7 +33,7 @@ final class SnapshotDiffTest extends TestCase {
     public function testDescribeHexColorChange(): void {
         $oldColor = array('id' => 'color-blau', 'type' => 'color', 'properties' => array('name' => 'Blau', 'hex' => '#112233'));
         $newColor = array('id' => 'color-blau', 'type' => 'color', 'properties' => array('name' => 'Blau', 'hex' => '#445566'));
-        self::assertSame('Blau HEX: #112233 → #445566', SnapshotDiff::describe($this->system(array($oldColor)), $this->system(array($newColor))));
+        self::assertSame('Blau RGB: #112233 → #445566', SnapshotDiff::describe($this->system(array($oldColor)), $this->system(array($newColor))));
     }
 
     public function testResourceChangesAreVersionedAndDescribed(): void {

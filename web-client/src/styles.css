@@ -55,6 +55,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:760px){.object-card.attribute-card{gap:15px;padding:14px}.object-hero{min-height:150px;padding:20px 16px;gap:10px}.hero-attribute .attribute-value{font-size:clamp(23px,6vw,36px)}.hero-attribute-value .attribute-value{font-size:clamp(16px,4.2vw,25px)}.attribute-grid{grid-template-columns:minmax(0,1fr);gap:14px;padding:0}.attribute-layout-full-width,.attribute-layout-multiline{grid-column:auto}.attribute-layout-primary .cmyk-inline{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:420px){.object-hero{min-height:122px;padding:16px 10px;gap:6px}.hero-attribute .attribute-value{font-size:21px;letter-spacing:-.5px}.hero-attribute-value .attribute-value{font-size:14px}.attribute-field .inline-editor{flex-wrap:wrap}.cmyk-inline{gap:5px}.cmyk-inline input{height:39px;padding:0 5px}}
 
+/* Use one consistent label treatment across schema and built-in fields. */
+.df:not(.mini), .property-heading { font-family: 'DM Sans', sans-serif; font-size: 15px; font-weight: 500; line-height: 1.35; letter-spacing: 0; text-transform: none; opacity: 1; }
+.property-heading { min-height: 28px; }
+
 /* --- Linear-versioning workspace (Phase 3) --- */
 .save-bar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 12px 0; margin-bottom: 8px; border-bottom: 1px solid rgba(128,128,128,.25); background: inherit; }
 .save-comment { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
@@ -94,6 +98,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* Linear editor forms: keep every attribute in its own full-width row. */
 .field-row { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 12px; min-width: 0; }
 .df { width: 100%; min-width: 0; flex: 0 1 auto; }
+.df { font-size: 15px; }
 .df.mini { width: 100%; min-width: 0; flex: 0 1 auto; }
 .df input, .df select, .df textarea { width: 100%; min-width: 0; max-width: none; min-height: 40px; box-sizing: border-box; overflow-wrap: anywhere; }
 .df textarea { padding: 9px; border: 1px solid rgba(128,128,128,.4); border-radius: 6px; background: transparent; color: inherit; font: inherit; text-transform: none; letter-spacing: 0; resize: vertical; }
@@ -103,18 +108,21 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .conversion-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end; margin-bottom: 12px; }
 .conversion-button { min-height: 40px; white-space: normal; }
 .component-row { margin-bottom: 12px; }
-.component-group { min-width: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+.component-group { min-width: 0; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
 .component-group-label { grid-column: 1/-1; color: var(--subtle); font: 10px 'DM Mono',monospace; letter-spacing: .06em; }
 .component-group-title { grid-column: 1/-1; display:flex; align-items:center; justify-content:space-between; color:var(--subtle); font:12px 'DM Mono',monospace; letter-spacing:.06em; }
-.property-with-remove { position:relative; padding-right:42px; }
-.property-with-remove>button,.remove-property { width:32px;height:32px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted); }
-.property-with-remove>button { position:absolute;right:3px;bottom:4px; }
-.property-with-remove>button:hover,.remove-property:hover { color:#b33;background:var(--soft); }
-.property-editor-row { align-items:flex-end; }
-.remove-property { flex:0 0 34px;margin-bottom:3px; }
-.component-group-title .conversion-button,.conversion-button { min-height:32px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);padding:5px 9px;font-size:12px; }
+.property-field { width:100%; min-width:0; display:grid; gap:5px; }
+.property-heading { width:100%; display:flex; align-items:center; justify-content:space-between; min-height:28px; color:inherit; font-size:15px; font-weight:550; }
+.property-heading>button,.property-actions>button:not(.conversion-button) { width:30px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted); }
+.property-heading>button:hover,.property-actions>button:hover { color:#b33;background:var(--soft); }
+.property-actions { display:flex;align-items:center;gap:7px; }
+.component-group-title .conversion-button,.conversion-button { min-height:32px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);padding:5px 9px;font-size:12px;white-space:nowrap; }
+.property-field>input,.property-field>select,.property-field>textarea { width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid rgba(128,128,128,.4);border-radius:6px;background:transparent;color:inherit;font:inherit; }
+.property-boolean { display:flex;align-items:center;gap:8px;font-size:14px; }
 .media-add-actions { display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px; }
 .media-add-actions select { min-height:40px;max-width:min(360px,100%);border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);padding:0 10px; }
+.add-property-row { width:100%;margin:4px 0 8px; }
+.add-property-row select { width:min(100%,420px);min-height:42px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--ink);padding:0 11px;font-size:14px; }
 .component-group .df.mini { min-width: 0; }
 .cmyk-conversion-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: end; margin: 0 0 12px; }
 .cmyk-conversion-row .component-group { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -167,7 +175,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .quick-entry-actions { justify-content: flex-start; }
   .conversion-row, .cmyk-conversion-row { grid-template-columns: minmax(0,1fr); }
   .conversion-button { justify-self: start; }
-  .component-group { gap: 5px; }
+  .component-group { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
   .component-group .df input { padding: 7px 5px; }
   .repo-topbar { padding: 0 10px; }
   .repo-topbar-title { max-width: 23vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

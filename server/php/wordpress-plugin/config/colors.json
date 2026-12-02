@@ -1,0 +1,63 @@
+{
+  "color": {
+    "category": "colors",
+    "label": "Farben",
+    "singularLabel": "Farbe",
+    "required": [
+      "name"
+    ],
+    "displayName": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "type": "text",
+        "required": true,
+        "labelKey": "name"
+      },
+      "hex": {
+        "type": "text",
+        "initial": "#000000",
+        "format": "hex",
+        "labelKey": "hexLabel"
+      },
+      "cmyk": {
+        "type": "numberArray",
+        "length": 4,
+        "min": 0,
+        "max": 100,
+        "initial": [
+          0,
+          0,
+          0,
+          100
+        ],
+        "labelKey": "cmyk"
+      },
+      "pantone": {
+        "type": "text",
+        "initial": "",
+        "labelKey": "pantone"
+      },
+      "ral": {
+        "type": "text",
+        "initial": "",
+        "labelKey": "ral"
+      },
+      "notes": {
+        "type": "textarea",
+        "initial": "",
+        "labelKey": "notes"
+      }
+    },
+    "labels": {
+      "en": "Colors"
+    },
+    "singularLabels": {
+      "en": "Color"
+    },
+    "labelKey": "sectionsColors",
+    "singularLabelKey": "colorSingular",
+    "auditLabel": "Farbe"
+  }
+}

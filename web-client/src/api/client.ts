@@ -1,4 +1,4 @@
-import type { DesignSystem, Permission, Repository, VersionMeta, VersionRecord } from '../types'
+import type { DesignSystem, ObjectSchema, Permission, Repository, VersionMeta, VersionRecord } from '../types'
 import { t } from '../i18n/messages'
 
 const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim()
@@ -36,7 +36,24 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 }
 
 export async function openSession(token: string): Promise<{ repository: Repository; permission: Permission }> {
-  return request<{ repository: Repository; permission: Permission }>(`/session?request=${crypto.randomUUID()}`, token)
+  const session = await request<{ repository: Repository; permission: Permission }>(`/session?request=${crypto.randomUUID()}`, token)
+  if (!session?.repository || typeof session.repository.id !== 'string' || !session.repository.id.trim()) {
+    throw new ApiError('Die Serverantwort enthält keine gültige Repository-ID. Bitte aktualisiere das DesignVault-WordPress-Plugin.', 'invalid_session')
+  }
+  return session
+}
+
+export async function getObjectSchema(id:string,token:string):Promise<ObjectSchema>{
+  if (!id.trim()) throw new ApiError('Das Repository hat keine gültige ID. Bitte öffne es erneut über ein gültiges Token.', 'invalid_repository')
+  const schema = (await request<{schema:ObjectSchema}>(`/repositories/${encodeURIComponent(id)}/schema`,token)).schema
+  const types = schema?.objectTypes
+  if (!types || typeof types !== 'object' || !['color','font','paragraphStyle','resource'].every(type => {
+    const definition = types[type]
+    return definition && typeof definition.category === 'string' && definition.category && definition.properties && typeof definition.properties === 'object'
+  })) {
+    throw new ApiError('Der Server hat kein gültiges Objektschema geliefert. Bitte aktualisiere das DesignVault-WordPress-Plugin.', 'invalid_schema')
+  }
+  return schema
 }
 
 /* --- Linear versioning API (spec §9) --- */

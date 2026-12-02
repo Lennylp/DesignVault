@@ -6,14 +6,12 @@ if (!defined('ABSPATH')) { exit; }
 /**
  * Pure comparison of two design-system snapshots, keyed by stable object id.
  *
- * A snapshot is: { colors: [...], fonts: [...], paragraphStyles: [...], resources: [...] }.
+ * Snapshot categories are read from the shared object schema.
  * No WordPress dependency, so the diff, equality check and automatic change
  * description can be unit-tested in isolation and reused by the versioning
  * engine, the compare view and the IDML exporter.
  */
 final class SnapshotDiff {
-    const CATEGORIES = array('colors', 'fonts', 'paragraphStyles', 'resources');
-
     /** True when both snapshots are semantically identical (order-independent). */
     public static function equal($a, $b) {
         return self::canonical($a) === self::canonical($b);
@@ -22,7 +20,7 @@ final class SnapshotDiff {
     /** Canonical JSON: each category sorted by id, each object's keys sorted. */
     public static function canonical($system) {
         $out = array();
-        foreach (self::CATEGORIES as $cat) {
+        foreach (array_keys(ObjectSchema::categories()) as $cat) {
             $items = isset($system[$cat]) && is_array($system[$cat]) ? $system[$cat] : array();
             $byId = array();
             foreach ($items as $item) {
@@ -42,7 +40,7 @@ final class SnapshotDiff {
      */
     public static function diff($old, $new) {
         $result = array();
-        foreach (self::CATEGORIES as $cat) {
+        foreach (array_keys(ObjectSchema::categories()) as $cat) {
             $oldById = self::byId($old, $cat);
             $newById = self::byId($new, $cat);
             $added = array();
@@ -66,17 +64,19 @@ final class SnapshotDiff {
      * per change; empty string means no changes.
      */
     public static function describe($old, $new) {
-        $labels = array('colors' => 'Farbe', 'fonts' => 'Font', 'paragraphStyles' => 'Absatzformat', 'resources' => 'Ressource');
+        $definitions = ObjectSchema::types();
+        $categories = ObjectSchema::categories();
         $lines = array();
         $diff = self::diff($old, $new);
-        foreach (self::CATEGORIES as $cat) {
-            $label = $labels[$cat];
+        foreach (array_keys($categories) as $cat) {
+            $type = $categories[$cat];
+            $label = $definitions[$type]['auditLabel'] ?? $type;
             foreach ($diff[$cat]['added'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' hinzugefügt'; }
             foreach ($diff[$cat]['removed'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' gelöscht'; }
             foreach ($diff[$cat]['changed'] as $change) {
                 $display = $change['name'] ?? $change['id'];
-                if ($cat === 'colors') {
-                    $reps = array('hex' => 'HEX', 'rgb' => 'RGB', 'cmyk' => 'CMYK', 'pantone' => 'Pantone', 'ral' => 'RAL');
+                if ($type === 'color') {
+                    $reps = array('hex' => 'RGB', 'rgb' => 'RGB', 'cmyk' => 'CMYK', 'pantone' => 'Pantone', 'ral' => 'RAL');
                     $emitted = false;
                     foreach ($reps as $field => $repLabel) {
                         if (isset($change['fields'][$field])) {
@@ -97,13 +97,13 @@ final class SnapshotDiff {
 
     private static function nameOf($cat, $obj) {
         $p = isset($obj['properties']) && is_array($obj['properties']) ? $obj['properties'] : array();
-        if ($cat === 'fonts') {
-            return trim(((string) ($p['family'] ?? '')) . ' ' . ((string) ($p['style'] ?? ''))) ?: (string) ($obj['id'] ?? '');
-        }
-        return (string) ($p['name'] ?? ($obj['id'] ?? ''));
+        $type = $obj['type'] ?? (ObjectSchema::categories()[$cat] ?? '');
+        $fields = ObjectSchema::types()[$type]['displayName'] ?? array('name');
+        $parts = array(); foreach ($fields as $field) { if (isset($p[$field]) && $p[$field] !== '') { $parts[] = (string) $p[$field]; } }
+        return implode(' ', $parts) ?: (string) ($obj['id'] ?? '');
     }
 
-    private static function objectName($obj) { return self::nameOf(($obj['type'] ?? '') === 'font' ? 'fonts' : '', $obj); }
+    private static function objectName($obj) { $type = $obj['type'] ?? ''; $category = ObjectSchema::types()[$type]['category'] ?? ''; return self::nameOf($category, $obj); }
 
     private static function valueString($value) {
         if (is_array($value)) { return implode(' ', array_map('strval', $value)); }

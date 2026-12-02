@@ -1,0 +1,58 @@
+{
+  "resource": {
+    "category": "resources",
+    "label": "Ressourcen",
+    "singularLabel": "Ressource",
+    "required": [
+      "name",
+      "url"
+    ],
+    "displayName": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "type": "text",
+        "required": true,
+        "labelKey": "name"
+      },
+      "type": {
+        "type": "select",
+        "options": [
+          "link",
+          "image"
+        ],
+        "initial": "link",
+        "labelKey": "type"
+      },
+      "url": {
+        "type": "url",
+        "required": true,
+        "labelKey": "resourceUrl"
+      },
+      "description": {
+        "type": "textarea",
+        "initial": "",
+        "labelKey": "resourceDescription"
+      },
+      "storageRef": {
+        "type": "internal",
+        "labelKey": "mediaFile"
+      },
+      "notes": {
+        "type": "textarea",
+        "initial": "",
+        "labelKey": "notes"
+      }
+    },
+    "labels": {
+      "en": "Resources"
+    },
+    "singularLabels": {
+      "en": "Resource"
+    },
+    "labelKey": "sectionsResources",
+    "singularLabelKey": "resourceSingular",
+    "auditLabel": "Ressource"
+  }
+}

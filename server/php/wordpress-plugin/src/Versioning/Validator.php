@@ -13,68 +13,32 @@ if (!defined('ABSPATH')) { exit; }
 final class Validator {
     public static function validate($system) {
         $errors = array();
-        foreach (array('colors' => 'color', 'fonts' => 'font', 'paragraphStyles' => 'paragraphStyle', 'resources' => 'resource') as $category => $type) {
+        foreach (ObjectSchema::categories() as $category => $type) {
             foreach (self::items($system, $category) as $object) {
                 if (!is_array($object) || ($object['type'] ?? '') !== $type || !isset($object['properties']) || !is_array($object['properties'])) {
                     $errors[] = self::err('properties', is_array($object) ? ($object['id'] ?? '') : '', 'Objekte müssen den Typ "' . $type . '" und ein properties-Objekt enthalten.');
                 }
             }
         }
-        $colors = self::index($system, 'colors');
-        $fonts = self::index($system, 'fonts');
-        $styles = self::index($system, 'paragraphStyles');
-
-        foreach (self::items($system, 'colors') as $color) {
-            $p = self::properties($color); $id = $color['id'] ?? '';
-            if (trim((string) ($p['name'] ?? '')) === '') { $errors[] = self::err('name', $id, 'Jede Farbe benötigt einen Namen.'); }
-            if (isset($p['hex']) && $p['hex'] !== '' && !preg_match('/^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim((string) $p['hex']))) { $errors[] = self::err('hex', $id, 'HEX muss ein 3- oder 6-stelliger Farbwert sein.'); }
-            if (isset($p['rgb']) && (!is_array($p['rgb']) || count($p['rgb']) !== 3 || !self::range($p['rgb'], 0, 255))) { $errors[] = self::err('rgb', $id, 'RGB benötigt drei Werte zwischen 0 und 255.'); }
-            if (isset($p['cmyk']) && (!is_array($p['cmyk']) || count($p['cmyk']) !== 4 || !self::range($p['cmyk'], 0, 100))) { $errors[] = self::err('cmyk', $id, 'CMYK benötigt vier Werte zwischen 0 und 100.'); }
+        $known_categories = ObjectSchema::categories();
+        foreach ($system as $category => $items) {
+            if (!isset($known_categories[$category])) { $errors[] = self::err('category', '', 'Unbekannte Snapshot-Kategorie "' . $category . '".'); }
         }
-
-        foreach (self::items($system, 'fonts') as $font) {
-            $p = self::properties($font); $id = $font['id'] ?? '';
-            foreach (array('family', 'style', 'file') as $required) { if (trim((string) ($p[$required] ?? '')) === '') { $errors[] = self::err($required, $id, 'Font-Eigenschaft "' . $required . '" ist erforderlich.'); } }
-        }
-
-        foreach (self::items($system, 'resources') as $resource) {
-            $id = (string) ($resource['id'] ?? '');
-            $p = self::properties($resource);
-            if (trim((string) ($p['name'] ?? '')) === '') {
-                $errors[] = self::err('name', $id, 'Jede Ressource benötigt einen Namen.');
-            }
-            $url = trim((string) ($p['url'] ?? ''));
-            $parts = $url !== '' ? parse_url($url) : false;
-            $validUrl = $parts && isset($parts['scheme'], $parts['host'])
-                && in_array(strtolower($parts['scheme']), array('http', 'https'), true)
-                && empty($parts['user']) && empty($parts['pass'])
-                && filter_var($url, FILTER_VALIDATE_URL);
-            if (!$validUrl) {
-                $errors[] = self::err('url', $id, 'Die URL einer Ressource muss eine gültige HTTP- oder HTTPS-Adresse sein.');
-            }
-            if (isset($p['type']) && !in_array($p['type'], array('link', 'image'), true)) {
-                $errors[] = self::err('type', $id, 'Der Ressourcentyp muss Link oder Bild sein.');
-            }
-        }
-
-        foreach (self::items($system, 'paragraphStyles') as $style) {
-            $id = (string) ($style['id'] ?? '');
-            $p = self::properties($style); $name = self::name($style);
-            if (trim((string) ($p['name'] ?? '')) === '') { $errors[] = self::err('name', $id, 'Jedes Absatzformat benötigt einen Namen.'); }
-            if (!empty($p['fontId']) && !isset($fonts[$p['fontId']])) {
-                $errors[] = self::err('fontId', $id, 'Absatzformat "' . $name . '" referenziert einen nicht existierenden Font.');
-            }
-            if (!empty($p['colorId']) && !isset($colors[$p['colorId']])) {
-                $errors[] = self::err('colorId', $id, 'Absatzformat "' . $name . '" referenziert eine nicht existierende Farbe.');
-            }
-            foreach (array('basedOnId', 'nextStyleId') as $rel) {
-                $ref = $p[$rel] ?? null;
-                if ($ref !== null && $ref !== '' && !isset($styles[$ref])) {
-                    $errors[] = self::err($rel, $id, 'Absatzformat "' . $name . '": ' . $rel . ' verweist auf ein nicht existierendes Absatzformat.');
+        foreach (ObjectSchema::types() as $type => $definition) {
+            foreach (self::items($system, $definition['category']) as $object) {
+                if (!is_array($object)) { continue; }
+                $properties = self::properties($object); $id = $object['id'] ?? '';
+                foreach ($definition['required'] as $required) {
+                    if (self::missing($properties[$required] ?? null)) {
+                        $property_label = $definition['properties'][$required]['labelKey'] ?? $required;
+                        $errors[] = self::err($required, $id, ($definition['singularLabelKey'] ?? $type) . ' benötigt die Pflicht-Eigenschaft "' . $property_label . '".');
+                    }
+                }
+                foreach ($definition['properties'] as $key => $property_definition) {
+                    if (array_key_exists($key, $properties)) { self::validateProperty($system, $type, $id, $key, $properties[$key], $property_definition, $errors); }
                 }
             }
         }
-
         foreach (self::cycles($system) as $cycle) {
             $errors[] = self::err('basedOnId', $cycle[0], 'Zirkuläre basedOnId-Beziehung: ' . implode(' → ', $cycle) . '.');
         }
@@ -115,16 +79,30 @@ final class Validator {
         return isset($system[$cat]) && is_array($system[$cat]) ? $system[$cat] : array();
     }
 
-    private static function index($system, $cat) {
-        $out = array();
-        foreach (self::items($system, $cat) as $item) {
-            if (is_array($item) && isset($item['id'])) { $out[(string) $item['id']] = $item; }
+    private static function validateProperty($system, $type, $id, $key, $value, $definition, &$errors) {
+        $kind = $definition['type'] ?? 'text'; $label = $definition['labelKey'] ?? $key; $valid = true; $message = 'Eigenschaft "' . $label . '" ist ungültig.';
+        if ($value === null || $value === '') { return; }
+        if (in_array($kind, array('text', 'textarea'), true)) { $valid = is_scalar($value); }
+        elseif ($kind === 'number' || $kind === 'numberOrAuto') { $valid = ($kind === 'numberOrAuto' && $value === 'auto') || (is_numeric($value) && (!isset($definition['min']) || $value >= $definition['min']) && (!isset($definition['max']) || $value <= $definition['max'])); }
+        elseif ($kind === 'boolean') { $valid = is_bool($value); }
+        elseif ($kind === 'select') { $valid = in_array($value, $definition['options'] ?? array(), true); }
+        elseif ($kind === 'numberArray') { $valid = is_array($value) && count($value) === (int) ($definition['length'] ?? count($value)) && self::range($value, $definition['min'] ?? -INF, $definition['max'] ?? INF); }
+        elseif ($kind === 'url') {
+            $parts = is_string($value) ? parse_url(trim($value)) : false;
+            $valid = $parts && isset($parts['scheme'], $parts['host']) && in_array(strtolower($parts['scheme']), array('http','https'), true) && empty($parts['user']) && empty($parts['pass']) && filter_var($value, FILTER_VALIDATE_URL);
+            $message = 'Die URL-Eigenschaft "' . $label . '" muss eine gültige HTTP- oder HTTPS-Adresse sein.';
+        } elseif ($kind === 'reference') {
+            $target = ObjectSchema::types()[$definition['targetType'] ?? ''] ?? null;
+            $found = false;
+            if ($target) { foreach (self::items($system, $target['category']) as $candidate) { if (is_array($candidate) && (string) ($candidate['id'] ?? '') === (string) $value) { $found = true; break; } } }
+            $valid = $found; $message = 'Die Referenz-Eigenschaft "' . $label . '" verweist auf kein vorhandenes Objekt.';
         }
-        return $out;
+        if (($definition['format'] ?? '') === 'hex') { $valid = $valid && is_string($value) && preg_match('/^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', trim($value)); $message = 'RGB muss ein gültiger HEX-Farbwert sein.'; }
+        if (!$valid) { $errors[] = self::err($key, $id, $message); }
     }
 
+    private static function missing($value) { return $value === null || (is_string($value) && trim($value) === '') || (is_array($value) && count($value) === 0); }
     private static function properties($obj) { return isset($obj['properties']) && is_array($obj['properties']) ? $obj['properties'] : array(); }
     private static function range($values, $min, $max) { foreach ($values as $value) { if (!is_numeric($value) || $value < $min || $value > $max) { return false; } } return true; }
-    private static function name($obj) { $p = self::properties($obj); return (string) ($p['name'] ?? ($obj['id'] ?? '')); }
     private static function err($field, $id, $message) { return array('field' => $field, 'objectId' => $id, 'message' => $message); }
 }

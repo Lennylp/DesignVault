@@ -9,6 +9,9 @@ export interface Repository {
 }
 
 export type Permission = 'read' | 'write'
+export interface PropertyDefinition { labelKey: string; type: string; initial?: unknown; required?: boolean; options?: string[]; targetType?: string; length?: number; min?: number; max?: number; format?: string }
+export interface ObjectTypeDefinition { category: string; labelKey: string; singularLabelKey: string; required: string[]; displayName: string[]; properties: Record<string,PropertyDefinition> }
+export interface ObjectSchema { schemaVersion: number; objectTypes: Record<string,ObjectTypeDefinition> }
 export type PropertyValue = string | number | boolean | number[] | string[] | null
 export type Properties = Record<string, PropertyValue | undefined>
 
@@ -62,6 +65,7 @@ export interface DesignSystem {
   fonts: Font[]
   paragraphStyles: ParagraphStyle[]
   resources: Resource[]
+  [category: string]: any
 }
 
 export interface VersionMeta {

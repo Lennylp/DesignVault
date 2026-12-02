@@ -1,0 +1,56 @@
+{
+  "font": {
+    "category": "fonts",
+    "label": "Fonts",
+    "singularLabel": "Font",
+    "required": [
+      "family",
+      "style",
+      "file"
+    ],
+    "displayName": [
+      "family",
+      "style"
+    ],
+    "properties": {
+      "family": {
+        "type": "text",
+        "required": true,
+        "labelKey": "family"
+      },
+      "style": {
+        "type": "text",
+        "required": true,
+        "labelKey": "style"
+      },
+      "postscriptName": {
+        "type": "text",
+        "initial": "",
+        "labelKey": "postscriptName"
+      },
+      "file": {
+        "type": "text",
+        "required": true,
+        "labelKey": "file"
+      },
+      "storageRef": {
+        "type": "internal",
+        "labelKey": "mediaFile"
+      },
+      "notes": {
+        "type": "textarea",
+        "initial": "",
+        "labelKey": "notes"
+      }
+    },
+    "labels": {
+      "en": "Fonts"
+    },
+    "singularLabels": {
+      "en": "Font"
+    },
+    "labelKey": "sectionsFonts",
+    "singularLabelKey": "fontSingular",
+    "auditLabel": "Font"
+  }
+}
