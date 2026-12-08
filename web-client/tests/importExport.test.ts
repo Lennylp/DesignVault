@@ -42,6 +42,21 @@ test('CSS import parses HEX and rgb custom properties', async () => {
   assert.deepEqual(parsed.colors.map(color => color.properties.hex), ['#AABBCC', '#010203'])
 })
 
+test('CSS export includes linked fonts and paragraph style classes', () => {
+  const css = exportCss({
+    colors: [{id:'color-ink',type:'color',properties:{name:'Ink',hex:'#123456'}}],
+    fonts: [{id:'font-sans',type:'font',properties:{family:'North Sans',style:'Italic',file:'https://example.test/north-sans.woff2'}}],
+    paragraphStyles: [{id:'style-body',type:'paragraphStyle',properties:{name:'Body Text',fontId:'font-sans',pointSize:12,leading:16,tracking:20,colorId:'color-ink',justification:'left'}}],
+    resources: [], brandAssets: [],
+  }, definitions)
+  assert.match(css, /--color-ink: #123456/)
+  assert.match(css, /@font-face/)
+  assert.match(css, /format\("woff2"\)/)
+  assert.match(css, /\.dv-body-text \{/)
+  assert.match(css, /font-size: 12pt/)
+  assert.match(css, /color: #123456/)
+})
+
 test('malformed and unsupported input fails with a useful message', async () => {
   await assert.rejects(parseImport(new File(['{'], 'broken.json'),definitions))
   await assert.rejects(parseImport(new File(['x'], 'image.png'),definitions), /Unterstützt werden/)

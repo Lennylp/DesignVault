@@ -108,7 +108,36 @@ export function exportCss(system: DesignSystem, definitions:Record<string,Object
   const [type,definition]=Object.entries(definitions).find(([,item])=>item.category==='colors')||[]
   const valueKey=definition&&Object.entries(definition.properties).find(([,property])=>property.format==='hex')?.[0]
   const rows=type&&valueKey?((system[definition.category]||[]) as any[]).filter(c=>c.type===type).flatMap(c=>{const hex=String(c.properties[valueKey]||'');if(/^#[\da-f]{6}$/i.test(hex))return [`  --${c.id.replace(/[^\w-]/g,'-')}: ${hex};`];return []}):[]
-  return `:root {\n${rows.join('\n')}\n}\n`
+  const fontType=Object.entries(definitions).find(([,item])=>item.category==='fonts')?.[0]
+  const fonts=fontType?((system.fonts||[]) as any[]).filter(font=>font.type===fontType):[]
+  const fontFaces=fonts.flatMap(font=>{
+    const family=String(font.properties?.family||'').trim(),style=String(font.properties?.style||'Regular').trim(),url=String(font.properties?.file||'').trim()
+    if(!family||!url||!(/^(?:https?:\/\/|\/)/i.test(url)))return []
+    const weight=/bold|heavy|black/i.test(style)?700:/light/i.test(style)?300:400
+    const fontStyle=/italic|oblique/i.test(style)?'italic':'normal'
+    const format=/\.woff2(?:\?|$)/i.test(url)?'woff2':/\.woff(?:\?|$)/i.test(url)?'woff':/\.ttf(?:\?|$)/i.test(url)?'truetype':'opentype'
+    return [`@font-face {\n  font-family: "${family.replace(/["\\\n\r]/g,'\\$&')}";\n  src: url("${url.replace(/["\\\n\r]/g,'\\$&')}") format("${format}");\n  font-style: ${fontStyle};\n  font-weight: ${weight};\n  font-display: swap;\n}`]
+  })
+  const stylesType=Object.entries(definitions).find(([,item])=>item.category==='paragraphStyles')?.[0]
+  const cssName=(value:unknown)=>String(value||'').normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').toLowerCase()||'style'
+  const styleRules=stylesType?((system.paragraphStyles||[]) as any[]).filter(style=>style.type===stylesType).map(item=>{
+    const p=item.properties||{}, declarations:string[]=[]
+    const font=fonts.find(value=>value.id===p.fontId)
+    if(font?.properties?.family)declarations.push(`  font-family: "${String(font.properties.family).replace(/["\\\n\r]/g,'\\$&')}";`)
+    if(p.fontStyle)declarations.push(`  font-style: ${/italic|oblique/i.test(String(p.fontStyle))?'italic':'normal'};`)
+    if(Number.isFinite(Number(p.pointSize)))declarations.push(`  font-size: ${Number(p.pointSize)}pt;`)
+    if(p.leading&&p.leading!=='auto'&&Number.isFinite(Number(p.leading)))declarations.push(`  line-height: ${Number(p.leading)}pt;`)
+    if(Number.isFinite(Number(p.tracking))&&Number(p.tracking)!==0)declarations.push(`  letter-spacing: ${Number(p.tracking)/1000}em;`)
+    for(const [key,property] of [['leftIndent','margin-left'],['rightIndent','margin-right'],['spaceBefore','margin-top'],['spaceAfter','margin-bottom']] as const)if(Number.isFinite(Number(p[key]))&&Number(p[key])!==0)declarations.push(`  ${property}: ${Number(p[key])}pt;`)
+    if(p.justification)declarations.push(`  text-align: ${({left:'left',center:'center',right:'right',justify:'justify'} as Record<string,string>)[String(p.justification)]||'left'};`)
+    if(p.underline)declarations.push('  text-decoration: underline;')
+    if(p.strikeThru)declarations.push('  text-decoration: line-through;')
+    const colorType=Object.entries(definitions).find(([,value])=>value.category==='colors')?.[0]
+    const color=(system.colors||[] as any[]).find((value:any)=>value.id===p.colorId&&value.type===colorType)
+    const hex=String(color?.properties?.hex||'');if(/^#[\da-f]{6}$/i.test(hex))declarations.push(`  color: ${hex};`)
+    return `.dv-${cssName(p.name||item.id)} {\n${declarations.join('\n')}\n}`
+  }).filter(Boolean):[]
+  return [`:root {\n${rows.join('\n')}\n}`,...fontFaces,...styleRules].filter(Boolean).join('\n\n')+'\n'
 }
 export function vaultFilename(name: string, extension: 'json'|'css'): string {
   const safe=name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').trim().slice(0,120) || 'DesignVault'

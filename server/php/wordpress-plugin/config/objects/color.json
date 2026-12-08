@@ -1,8 +1,6 @@
 {
   "color": {
     "category": "colors",
-    "label": "Farben",
-    "singularLabel": "Farbe",
     "required": [
       "name"
     ],
@@ -50,14 +48,7 @@
         "labelKey": "notes"
       }
     },
-    "labels": {
-      "en": "Colors"
-    },
-    "singularLabels": {
-      "en": "Color"
-    },
     "labelKey": "sectionsColors",
-    "singularLabelKey": "colorSingular",
-    "auditLabel": "Farbe"
+    "singularLabelKey": "colorSingular"
   }
 }

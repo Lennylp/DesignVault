@@ -1,5 +1,14 @@
 {
   "schemaVersion": 1,
-  "colorsFile": "colors.json",
-  "objectsDirectory": "objects"
+  "objectTypes": {
+    "color": "objects/color.json",
+    "font": "objects/font.json",
+    "paragraphStyle": "objects/paragraph-style.json",
+    "resource": "objects/resource.json"
+  },
+  "languages": {
+    "en": "lang/en.json",
+    "de": "lang/de.json",
+    "de-ost": "lang/de-ost.json"
+  }
 }

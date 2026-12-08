@@ -1,10 +1,13 @@
+import type { Language } from '../types'
+export type { Language } from '../types'
+
 const en = {
-  accessToken: 'REPOSITORY TOKEN', tokenPlaceholder: 'dv_…', tokenHint: 'Bearer token. Kept in memory unless saved for quick access in this browser.',
-  heroLineOne: 'One system,', heroLineTwo: 'many applications.', lead: 'Enter a repository token.', entryTagline: 'REPOSITORY ACCESS',
-  connecting: 'Connecting…', openRepository: 'Continue', invalidToken: 'Invalid or revoked token.', noPermission: 'Insufficient permissions.', openFailed: 'Could not open repository.',
+  accessToken: 'VAULT TOKEN', tokenPlaceholder: 'dv_…', tokenHint: 'Bearer token. Kept in memory unless saved for quick access in this browser.',
+  heroLineOne: 'One system,', heroLineTwo: 'many applications.', lead: 'Enter a Vault token.', entryTagline: 'VAULT ACCESS',
+  connecting: 'Connecting…', openRepository: 'Continue', invalidToken: 'Invalid or revoked token.', noPermission: 'Insufficient permissions.', openFailed: 'Could not open Vault.',
   workspace: 'Workspace', overview: 'Overview', colors: 'Colors', typography: 'Paragraph styles', fontAssets: 'Font assets', spacing: 'Spacing', layouts: 'Layouts', assets: 'Assets', components: 'Components',
   readWrite: 'Read / write', readOnly: 'Read-only',
-  foundationDescription: 'Objects in this repository.', allItems: 'All items', search: 'Filter objects…',
+  foundationDescription: 'Objects in this Vault.', allItems: 'All items', search: 'Filter objects…',
   addImport: 'Add / Import', createObject: 'Create object', importFile: 'Import data', export: 'Export', branch: 'Branch', version: 'Version', branchLabel: 'BRANCH',
   emptyTitle: 'No objects', emptyDescription: 'Create an object or import data.', noResults: 'No matches.',
   name: 'Name', value: 'Value', create: 'Create', cancel: 'Cancel', saving: 'Saving…', type: 'Type', invalidObject: 'Name and at least one value are required.',
@@ -14,7 +17,7 @@ const en = {
   branchName: 'Branch name', createBranch: 'Create branch', newBranch: 'New branch', createBranchFrom: 'From {branch}', branchCreated: 'Created branch {branch}.', branchError: 'Could not create branch.', exportError: 'Export failed.',
   addObject: 'Add {type}', count: '{count} items', searchLabel: 'Search',
   language: 'Language', switchLight: 'Switch to light theme', switchDark: 'Switch to dark theme', close: 'Close',
-  apiNotConfigured: 'API address is not configured.', networkError: 'Server is unreachable.', requestFailed: 'Request failed.', repositoryNotFound: 'Repository not found.', repositoryArchived: 'This repository is archived and cannot be opened.',
+  apiNotConfigured: 'API address is not configured.', networkError: 'Server is unreachable.', requestFailed: 'Request failed.', repositoryNotFound: 'Vault not found.', repositoryArchived: 'This Vault is archived and cannot be opened.',
   objectCreated: 'Created {type}.', objectUpdated: 'Updated {type}.', editObject: 'Edit', saveChanges: 'Save changes', hexRgb: 'HEX / RGB', colorReferences: 'Color values', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Open file', fontFamily: 'Family: {family}', fontWeight: 'Weight: {weight}',
   colorValueHint: 'Example: #a85f7d or rgb(168 95 125)',
   sectionsColors: 'Colors', sectionsFonts: 'Fonts', sectionsParagraphStyles: 'Paragraph styles', sectionsHistory: 'Version history',
@@ -31,20 +34,18 @@ const en = {
   commentSaved: 'Comment (optional)',
   hexLabel: 'RGB', hexToCmyk: 'RGB → CMYK', cmykToHex: 'CMYK → RGB', colorConversionNote: 'Standard conversion without ICC profiles; CMYK results can vary by print profile.', invalidHex: 'Enter a valid 3- or 6-digit RGB value first.', invalidCmyk: 'Enter four CMYK values between 0 and 100 first.',
   fontDownload: 'Download cut', fontFamilyCut: 'Font family and cut',
-  sectionsResources: 'Resources', resourcesDescription: 'Links and image URLs saved with this repository.', resourceName: 'Resource name', resourceType: 'Type', resourceLink: 'Link', resourceImage: 'Image URL', resourceUrl: 'URL', resourceDescription: 'Description', resourceOpen: 'Open resource', resourcesEmpty: 'No resources yet', resourcesEmptyDescription: 'Add a link to a shared folder, image, or other design resource.', resourceAdd: 'Add resource',
-  quickTitle: 'Saved repositories', quickDescription: 'Open a repository directly from this browser.', quickEmpty: 'Save a token for quick access on this device.', quickName: 'Display name', quickNamePlaceholder: 'For example: Brand system', quickTokenRequired: 'Enter a repository token first.', quickStorageError: 'Browser storage is unavailable. The repository could not be saved.', saveRepository: 'Save for later', quickSaved: 'Saved “{name}” for quick access.', quickRename: 'Rename',
+  sectionsResources: 'Resources', resourcesDescription: 'Links and image URLs saved with this Vault.', resourceName: 'Resource name', resourceType: 'Type', resourceLink: 'Link', resourceImage: 'Image URL', resourceUrl: 'URL', resourceDescription: 'Description', resourceOpen: 'Open resource', resourcesEmpty: 'No resources yet', resourcesEmptyDescription: 'Add a link to a shared folder, image, or other design resource.', resourceAdd: 'Add resource',
+  quickTitle: 'Saved Vaults', quickDescription: 'Open a Vault directly from this browser.', quickEmpty: 'Save a token for quick access on this device.', quickName: 'Display name', quickNamePlaceholder: 'For example: Brand system', quickTokenRequired: 'Enter a Vault token first.', quickStorageError: 'Browser storage is unavailable. The Vault could not be saved.', saveRepository: 'Save for later', quickSaved: 'Saved “{name}” for quick access.', quickRename: 'Rename',
 } as const
 
 export type MessageKey = keyof typeof en
-export type Language = 'en' | 'de' | 'de-ost'
-
 const de: Record<MessageKey, string> = {
-  accessToken: 'REPOSITORY-TOKEN', tokenPlaceholder: 'dv_…', tokenHint: 'Bearer-Token. Bleibt im Arbeitsspeicher, bis es für den Schnellzugriff in diesem Browser gespeichert wird.',
-  heroLineOne: 'Ein System,', heroLineTwo: 'viele Anwendungen.', lead: 'Repository-Token eingeben.', entryTagline: 'REPOSITORY-ZUGRIFF',
-  connecting: 'Verbindung wird hergestellt…', openRepository: 'Öffnen', invalidToken: 'Token ungültig oder widerrufen.', noPermission: 'Unzureichende Berechtigung.', openFailed: 'Repository konnte nicht geöffnet werden.',
+  accessToken: 'VAULT-TOKEN', tokenPlaceholder: 'dv_…', tokenHint: 'Bearer-Token. Bleibt im Arbeitsspeicher, bis es für den Schnellzugriff in diesem Browser gespeichert wird.',
+  heroLineOne: 'Ein System,', heroLineTwo: 'viele Anwendungen.', lead: 'Vault-Token eingeben.', entryTagline: 'VAULT-ZUGRIFF',
+  connecting: 'Verbindung wird hergestellt…', openRepository: 'Öffnen', invalidToken: 'Token ungültig oder widerrufen.', noPermission: 'Unzureichende Berechtigung.', openFailed: 'Vault konnte nicht geöffnet werden.',
   workspace: 'Arbeitsbereich', overview: 'Übersicht', colors: 'Farben', typography: 'Absatzformate', fontAssets: 'Schriftdateien', spacing: 'Abstände', layouts: 'Layouts', assets: 'Assets', components: 'Komponenten',
   readWrite: 'Lesen / Schreiben', readOnly: 'Nur Lesen',
-  foundationDescription: 'Objekte in diesem Repository.', allItems: 'Alle Einträge', search: 'Objekte filtern…',
+  foundationDescription: 'Objekte in diesem Vault.', allItems: 'Alle Einträge', search: 'Objekte filtern…',
   addImport: 'Hinzufügen / Importieren', createObject: 'Objekt erstellen', importFile: 'Daten importieren', export: 'Export', branch: 'Branch', version: 'Version', branchLabel: 'BRANCH',
   emptyTitle: 'Keine Objekte', emptyDescription: 'Objekt erstellen oder Daten importieren.', noResults: 'Keine Treffer.',
   name: 'Name', value: 'Wert', create: 'Erstellen', cancel: 'Abbrechen', saving: 'Wird gespeichert…', type: 'Typ', invalidObject: 'Name und mindestens ein Wert sind erforderlich.',
@@ -54,7 +55,7 @@ const de: Record<MessageKey, string> = {
   branchName: 'Branch-Name', createBranch: 'Branch erstellen', newBranch: 'Neuer Branch', createBranchFrom: 'Ausgehend von {branch}', branchCreated: 'Branch {branch} erstellt.', branchError: 'Branch konnte nicht erstellt werden.', exportError: 'Export fehlgeschlagen.',
   addObject: '{type} hinzufügen', count: '{count} Einträge', searchLabel: 'Suche',
   language: 'Sprache', switchLight: 'Hellmodus aktivieren', switchDark: 'Dunkelmodus aktivieren', close: 'Schließen',
-  apiNotConfigured: 'API-Adresse ist nicht konfiguriert.', networkError: 'Server ist nicht erreichbar.', requestFailed: 'Anfrage fehlgeschlagen.', repositoryNotFound: 'Repository nicht gefunden.', repositoryArchived: 'Dieses Repository ist archiviert und kann nicht geöffnet werden.',
+  apiNotConfigured: 'API-Adresse ist nicht konfiguriert.', networkError: 'Server ist nicht erreichbar.', requestFailed: 'Anfrage fehlgeschlagen.', repositoryNotFound: 'Vault nicht gefunden.', repositoryArchived: 'Dieser Vault ist archiviert und kann nicht geöffnet werden.',
   objectCreated: '{type} erstellt.', objectUpdated: '{type} aktualisiert.', editObject: 'Bearbeiten', saveChanges: 'Änderungen speichern', hexRgb: 'HEX / RGB', colorReferences: 'Farbwerte', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Datei öffnen', fontFamily: 'Familie: {family}', fontWeight: 'Schnitt: {weight}',
   colorValueHint: 'Beispiel: #a85f7d oder rgb(168 95 125)',
   sectionsColors: 'Farben', sectionsFonts: 'Fonts', sectionsParagraphStyles: 'Absatzformate', sectionsHistory: 'Versionshistorie',
@@ -71,16 +72,16 @@ const de: Record<MessageKey, string> = {
   commentSaved: 'Kommentar (optional)',
   hexLabel: 'RGB', hexToCmyk: 'RGB → CMYK', cmykToHex: 'CMYK → RGB', colorConversionNote: 'Standardumrechnung ohne ICC-Profil; CMYK-Ergebnisse können je nach Druckprofil abweichen.', invalidHex: 'Bitte zuerst einen gültigen RGB-Wert im HEX-Format mit 3 oder 6 Stellen eingeben.', invalidCmyk: 'Bitte vier CMYK-Werte zwischen 0 und 100 eingeben.',
   fontDownload: 'Schriftschnitt herunterladen', fontFamilyCut: 'Schriftfamilie und Schriftschnitt',
-  sectionsResources: 'Ressourcen', resourcesDescription: 'Links und Bild-URLs, die mit diesem Repository gespeichert werden.', resourceName: 'Ressourcenname', resourceType: 'Typ', resourceLink: 'Link', resourceImage: 'Bild-URL', resourceUrl: 'URL', resourceDescription: 'Beschreibung', resourceOpen: 'Ressource öffnen', resourcesEmpty: 'Noch keine Ressourcen', resourcesEmptyDescription: 'Füge einen Link zu einem freigegebenen Ordner, Bild oder einer anderen Designressource hinzu.', resourceAdd: 'Ressource hinzufügen',
-  quickTitle: 'Gespeicherte Repositories', quickDescription: 'Öffne ein Repository direkt in diesem Browser.', quickEmpty: 'Speichere ein Token für den Schnellzugriff auf diesem Gerät.', quickName: 'Anzeigename', quickNamePlaceholder: 'Zum Beispiel: Brand-System', quickTokenRequired: 'Gib zuerst ein Repository-Token ein.', quickStorageError: 'Der Browserspeicher ist nicht verfügbar. Das Repository konnte nicht gespeichert werden.', saveRepository: 'Für später speichern', quickSaved: '„{name}“ wurde für den Schnellzugriff gespeichert.', quickRename: 'Umbenennen',
+  sectionsResources: 'Ressourcen', resourcesDescription: 'Links und Bild-URLs, die mit diesem Vault gespeichert werden.', resourceName: 'Ressourcenname', resourceType: 'Typ', resourceLink: 'Link', resourceImage: 'Bild-URL', resourceUrl: 'URL', resourceDescription: 'Beschreibung', resourceOpen: 'Ressource öffnen', resourcesEmpty: 'Noch keine Ressourcen', resourcesEmptyDescription: 'Füge einen Link zu einem freigegebenen Ordner, Bild oder einer anderen Designressource hinzu.', resourceAdd: 'Ressource hinzufügen',
+  quickTitle: 'Gespeicherte Vaults', quickDescription: 'Öffne einen Vault direkt in diesem Browser.', quickEmpty: 'Speichere ein Token für den Schnellzugriff auf diesem Gerät.', quickName: 'Anzeigename', quickNamePlaceholder: 'Zum Beispiel: Brand-System', quickTokenRequired: 'Gib zuerst ein Vault-Token ein.', quickStorageError: 'Der Browserspeicher ist nicht verfügbar. Der Vault konnte nicht gespeichert werden.', saveRepository: 'Für später speichern', quickSaved: '„{name}” wurde für den Schnellzugriff gespeichert.', quickRename: 'Umbenennen',
 }
 
 const deOst: Record<MessageKey, string> = {
-  accessToken: 'Repository-Schlüssel', tokenPlaceholder: 'dv_…', tokenHint: 'Dein Schlüssel bleibt im Arbeitsspeicher, bis de ihn für den Schnellzugriff in diesem Browser speicherst.',
-  heroLineOne: 'Een System,', heroLineTwo: 'allerhand Anwendungen.', lead: 'Na, denn gib ma den Repository-Schlüssel ein.', entryTagline: 'REIN INS REPOSITORY',
-  connecting: 'Nu wird erscht ma verbunden…', openRepository: 'Na, uffmachen!', invalidToken: 'Der Schlüssel is falsch oder wurde zurückjebommert.', noPermission: 'Dafür haste keene Berechtigung, Genosse.', openFailed: 'Repository ließ sich nich uffmachen.',
+  accessToken: 'Vault-Schlüssel', tokenPlaceholder: 'dv_…', tokenHint: 'Dein Schlüssel bleibt im Arbeitsspeicher, bis de ihn für den Schnellzugriff in diesem Browser speicherst.',
+  heroLineOne: 'Een System,', heroLineTwo: 'allerhand Anwendungen.', lead: 'Na, denn gib ma den Vault-Schlüssel ein.', entryTagline: 'REIN IN DEN VAULT',
+  connecting: 'Nu wird erscht ma verbunden…', openRepository: 'Na, uffmachen!', invalidToken: 'Der Schlüssel is falsch oder wurde zurückjebommert.', noPermission: 'Dafür haste keene Berechtigung, Genosse.', openFailed: 'Vault ließ sich nich uffmachen.',
   workspace: 'Arbeitsstube', overview: 'Überblick', colors: 'Farben', typography: 'Absatzformate', fontAssets: 'Schriftdateien', spacing: 'Abstände', layouts: 'Layouts', assets: 'Zeugs', components: 'Bausteine',
-  readWrite: 'Lesen / Schreiben', readOnly: 'Nur kieken', foundationDescription: 'Die ganzen Objekte hier im Repository.', allItems: 'Alles, was da is', search: 'Objekte durchforsten…',
+  readWrite: 'Lesen / Schreiben', readOnly: 'Nur kieken', foundationDescription: 'Die ganzen Objekte hier im Vault.', allItems: 'Alles, was da is', search: 'Objekte durchforsten…',
   addImport: 'Dazutun / Reinladen', createObject: 'Objekt basteln', importFile: 'Daten reinholen', export: 'Raus damit', branch: 'Branch', version: 'Stand', branchLabel: 'ARBEITSZWEIG',
   emptyTitle: 'Hier is ja nüscht!', emptyDescription: 'Mach ma een Objekt oder lad Daten rein.', noResults: 'Nüscht jefunden. Nu such ma richtich.',
   name: 'Name', value: 'Wert', create: 'Nu erstellen', cancel: 'Ach, lass ma', saving: 'Wird weggespeichert…', type: 'Sorte', invalidObject: 'Name und wenigstens een Wert müssen schon sein.',
@@ -90,7 +91,7 @@ const deOst: Record<MessageKey, string> = {
   branchName: 'Name vom Branch', createBranch: 'Branch anlegen', newBranch: 'Neuer Branch', createBranchFrom: 'Ausgehend von {branch}', branchCreated: 'Branch {branch} is fertsch.', branchError: 'Branch ließ sich nich anlegen.', exportError: 'Export hat nich jeklappt.',
   addObject: '{type} dazutun', count: '{count} Einträge', searchLabel: 'Such ma',
   language: 'Sprache', switchLight: 'Licht anmachen', switchDark: 'Licht ausmachen', close: 'Zumachen',
-  apiNotConfigured: 'API-Adresse is noch nich eingestellt.', networkError: 'Server is nich zu erreichen. Vielleicht macht der grad Mittag.', requestFailed: 'Anfrage is schiefjejangen.', repositoryNotFound: 'Repository is nich uffzutreiben.', repositoryArchived: 'Das Repository liegt schon im Archiv und bleibt zu.',
+  apiNotConfigured: 'API-Adresse is noch nich eingestellt.', networkError: 'Server is nich zu erreichen. Vielleicht macht der grad Mittag.', requestFailed: 'Anfrage is schiefjejangen.', repositoryNotFound: 'Vault is nich uffzutreiben.', repositoryArchived: 'Der Vault liegt schon im Archiv und bleibt zu.',
   objectCreated: '{type} is erstellt. Nu is es da.', objectUpdated: '{type} wurde auf Vordermann jebracht.', editObject: 'Bearbeiten', saveChanges: 'Änderungen festhalten', hexRgb: 'HEX / RGB', colorReferences: 'Farbwerte', cmyk: 'CMYK', ral: 'RAL', pantone: 'Pantone', openFile: 'Datei uffmachen', fontFamily: 'Familie: {family}', fontWeight: 'Schnitt: {weight}',
   colorValueHint: 'Zum Beispiel: #a85f7d oder rgb(168 95 125)',
   sectionsColors: 'Farben', sectionsFonts: 'Schriftkram', sectionsParagraphStyles: 'Absatzformate', sectionsHistory: 'Was bisher geschah',
@@ -105,26 +106,21 @@ const deOst: Record<MessageKey, string> = {
   colorsLabel: 'Farben', paragraphStylesLabel: 'Absatzformate', comparison: 'Der Vergleich', commentSaved: 'Kommentar (wenn de willst)',
   hexLabel: 'RGB', hexToCmyk: 'RGB → CMYK', cmykToHex: 'CMYK → RGB', colorConversionNote: 'Standardumrechnung ohne ICC-Profil; CMYK kann je nach Druckprofil anders ausfallen.', invalidHex: 'Gib erst ma een gültigen RGB-Wert im HEX-Format mit 3 oder 6 Stellen ein.', invalidCmyk: 'Gib vier CMYK-Werte zwischen 0 und 100 ein.',
   fontDownload: 'Schriftschnitt runterladen', fontFamilyCut: 'Schriftfamilie und Schriftschnitt',
-  sectionsResources: 'Ressourcen', resourcesDescription: 'Links und Bildadressen, die mit dem Repository gespeichert werden.', resourceName: 'Name der Ressource', resourceType: 'Sorte', resourceLink: 'Link', resourceImage: 'Bildadresse', resourceUrl: 'URL', resourceDescription: 'Beschreibung', resourceOpen: 'Ressource uffmachen', resourcesEmpty: 'Noch keene Ressourcen', resourcesEmptyDescription: 'Füg eenen Link zu eenem freigegebenen Ordner, Bild oder sonstiger Designressource hinzu.', resourceAdd: 'Ressource dazutun',
-  quickTitle: 'Gespeicherte Repositories', quickDescription: 'Mach ein Repository direkt in diesem Browser uff.', quickEmpty: 'Speicher een Token für den Schnellzugriff auf diesem Gerät.', quickName: 'Anzeigename', quickNamePlaceholder: 'Zum Beispiel: Brand-System', quickTokenRequired: 'Gib erst ma een Repository-Token ein.', quickStorageError: 'Der Browserspeicher is nich verfügbar. Das Repository konnte nich gespeichert werden.', saveRepository: 'Für später speichern', quickSaved: '„{name}“ is für den Schnellzugriff gespeichert.', quickRename: 'Umbenennen',
+  sectionsResources: 'Ressourcen', resourcesDescription: 'Links und Bildadressen, die mit dem Vault gespeichert werden.', resourceName: 'Name der Ressource', resourceType: 'Sorte', resourceLink: 'Link', resourceImage: 'Bildadresse', resourceUrl: 'URL', resourceDescription: 'Beschreibung', resourceOpen: 'Ressource uffmachen', resourcesEmpty: 'Noch keene Ressourcen', resourcesEmptyDescription: 'Füg eenen Link zu eenem freigegebenen Ordner, Bild oder sonstiger Designressource hinzu.', resourceAdd: 'Ressource dazutun',
+  quickTitle: 'Gespeicherte Vaults', quickDescription: 'Mach eenen Vault direkt in diesem Browser uff.', quickEmpty: 'Speicher een Token für den Schnellzugriff auf diesem Gerät.', quickName: 'Anzeigename', quickNamePlaceholder: 'Zum Beispiel: Brand-System', quickTokenRequired: 'Gib erst ma een Vault-Token ein.', quickStorageError: 'Der Browserspeicher is nich verfügbar. Der Vault konnte nich gespeichert werden.', saveRepository: 'Für später speichern', quickSaved: '„{name}“ is für den Schnellzugriff gespeichert.', quickRename: 'Umbenennen',
 }
 
 let currentLanguage: Language = 'en'
 export function setLocale(language: Language) { currentLanguage = language }
 export function getLocale(): Language { return currentLanguage }
 
-const schemaLabels: Record<string, Partial<Record<Language, string>>> = {
-  sectionsColors: { en: 'Colors', de: 'Farben', 'de-ost': 'Farben' }, colorSingular: { en: 'Color', de: 'Farbe', 'de-ost': 'Farbe' },
-  sectionsFonts: { en: 'Fonts', de: 'Fonts', 'de-ost': 'Schriftkram' }, fontSingular: { en: 'Font', de: 'Font', 'de-ost': 'Schrift' },
-  sectionsParagraphStyles: { en: 'Paragraph styles', de: 'Absatzformate', 'de-ost': 'Absatzformate' }, paragraphStyleSingular: { en: 'Paragraph style', de: 'Absatzformat', 'de-ost': 'Absatzformat' },
-  sectionsResources: { en: 'Resources', de: 'Ressourcen', 'de-ost': 'Ressourcen' }, resourceSingular: { en: 'Resource', de: 'Ressource', 'de-ost': 'Ressource' },
-  name: { en: 'Name', de: 'Name', 'de-ost': 'Name' }, hexLabel: { en: 'RGB', de: 'RGB', 'de-ost': 'RGB' }, cmyk: { en: 'CMYK', de: 'CMYK', 'de-ost': 'CMYK' }, pantone: { en: 'Pantone', de: 'Pantone', 'de-ost': 'Pantone' }, ral: { en: 'RAL', de: 'RAL', 'de-ost': 'RAL' }, notes: { en: 'Notes', de: 'Notizen', 'de-ost': 'Notizen' },
-  family: { en: 'Family', de: 'Familie', 'de-ost': 'Familie' }, style: { en: 'Style', de: 'Schnitt', 'de-ost': 'Schnitt' }, postscriptName: { en: 'PostScript name', de: 'PostScript-Name', 'de-ost': 'PostScript-Name' }, file: { en: 'File', de: 'Datei', 'de-ost': 'Datei' }, mediaFile: { en: 'Media file', de: 'Mediendatei', 'de-ost': 'Mediendatei' },
-  font: { en: 'Font', de: 'Schrift', 'de-ost': 'Schrift' }, sizePt: { en: 'Size (pt)', de: 'Größe (pt)', 'de-ost': 'Größe (pt)' }, leading: { en: 'Leading', de: 'Zeilenabstand', 'de-ost': 'Zeilenabstand' }, color: { en: 'Color', de: 'Farbe', 'de-ost': 'Farbe' }, basedOn: { en: 'Based on', de: 'Basiert auf', 'de-ost': 'Basiert uff' }, nextStyle: { en: 'Next style', de: 'Nächstes Format', 'de-ost': 'Nächstes Format' }, fontStyle: { en: 'Font style', de: 'Schriftschnitt', 'de-ost': 'Schriftschnitt' },
-  capitalization: { en: 'Capitalization', de: 'Groß-/Kleinschreibung', 'de-ost': 'Groß-/Kleinschreibung' }, justification: { en: 'Justification', de: 'Ausrichtung', 'de-ost': 'Ausrichtung' }, tracking: { en: 'Tracking', de: 'Laufweite', 'de-ost': 'Laufweite' }, horizontalScale: { en: 'Horizontal scale (%)', de: 'Horizontale Skalierung (%)', 'de-ost': 'Horizontale Skalierung (%)' }, verticalScale: { en: 'Vertical scale (%)', de: 'Vertikale Skalierung (%)', 'de-ost': 'Vertikale Skalierung (%)' }, underline: { en: 'Underline', de: 'Unterstrichen', 'de-ost': 'Unterstrichen' }, strikethrough: { en: 'Strikethrough', de: 'Durchgestrichen', 'de-ost': 'Durchgestrichen' }, baselineShift: { en: 'Baseline shift (pt)', de: 'Grundlinienversatz (pt)', 'de-ost': 'Grundlinienversatz (pt)' }, leftIndent: { en: 'Left indent (pt)', de: 'Einzug links (pt)', 'de-ost': 'Einzug links (pt)' }, rightIndent: { en: 'Right indent (pt)', de: 'Einzug rechts (pt)', 'de-ost': 'Einzug rechts (pt)' }, firstLineIndent: { en: 'First line indent (pt)', de: 'Einzug erste Zeile (pt)', 'de-ost': 'Einzug erste Zeile (pt)' }, lastLineIndent: { en: 'Last line indent (pt)', de: 'Einzug letzte Zeile (pt)', 'de-ost': 'Einzug letzte Zeile (pt)' }, spaceBefore: { en: 'Space before (pt)', de: 'Abstand davor (pt)', 'de-ost': 'Abstand davor (pt)' }, spaceAfter: { en: 'Space after (pt)', de: 'Abstand danach (pt)', 'de-ost': 'Abstand danach (pt)' }, keepWithNext: { en: 'Keep with next', de: 'Mit folgendem Absatz zusammenhalten', 'de-ost': 'Mit folgendem Absatz zusammenhalten' }, keepAllLinesTogether: { en: 'Keep all lines together', de: 'Alle Zeilen zusammenhalten', 'de-ost': 'Alle Zeilen zusammenhalten' }, hyphenation: { en: 'Hyphenation', de: 'Silbentrennung', 'de-ost': 'Silbentrennung' }, startParagraph: { en: 'Start paragraph', de: 'Absatz beginnen', 'de-ost': 'Absatz beginnen' }, paragraphDirection: { en: 'Paragraph direction', de: 'Textrichtung', 'de-ost': 'Textrichtung' },
-  type: { en: 'Type', de: 'Typ', 'de-ost': 'Sorte' }, resourceUrl: { en: 'URL', de: 'URL', 'de-ost': 'URL' }, resourceDescription: { en: 'Description', de: 'Beschreibung', 'de-ost': 'Beschreibung' },
+let schemaLabels: Partial<Record<Language, Record<string, unknown>>> = {}
+export function setSchemaTranslations(translations: Partial<Record<Language, Record<string, unknown>>>) { schemaLabels = translations }
+export function schemaLabel(key: string): string {
+  const selected = schemaLabels[currentLanguage]?.[key]
+  const fallback = schemaLabels.de?.[key]
+  return typeof selected === 'string' ? selected : typeof fallback === 'string' ? fallback : key
 }
-export function schemaLabel(key: string): string { return schemaLabels[key]?.[currentLanguage] || schemaLabels[key]?.de || key }
 
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
   const template = (currentLanguage === 'de-ost' ? deOst : currentLanguage === 'de' ? de : en)[key]

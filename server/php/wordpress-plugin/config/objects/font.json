@@ -1,8 +1,6 @@
 {
   "font": {
     "category": "fonts",
-    "label": "Fonts",
-    "singularLabel": "Font",
     "required": [
       "family",
       "style",
@@ -43,14 +41,7 @@
         "labelKey": "notes"
       }
     },
-    "labels": {
-      "en": "Fonts"
-    },
-    "singularLabels": {
-      "en": "Font"
-    },
     "labelKey": "sectionsFonts",
-    "singularLabelKey": "fontSingular",
-    "auditLabel": "Font"
+    "singularLabelKey": "fontSingular"
   }
 }

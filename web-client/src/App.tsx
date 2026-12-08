@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowUpRight, Check, Download, ExternalLink, Moon, Plus, RotateCcw, Sun, Trash2, Upload, X, FileInput } from 'lucide-react'
 import { ApiError, compareVersions, getLatest, getObjectSchema, getVersion, getVersions, listVaultMedia, openSession, restoreVersion, saveVersion, uploadFontFile, uploadVaultResource, type DesignVaultMedia } from './api/client'
 import type { Color, DesignSystem, Font, ObjectTypeDefinition, ParagraphStyle, Permission, PropertyDefinition, Repository, Resource, ValidationError, VersionMeta, VersionRecord } from './types'
-import { schemaLabel, setLocale, t, type Language } from './i18n/messages'
+import { schemaLabel, setLocale, setSchemaTranslations, t, type Language } from './i18n/messages'
 import { exportCss, exportJson, mergeImport, objectsOf, parseImport, vaultFilename, type ImportedObject } from './importExport'
 
 type Section = string
@@ -122,7 +122,7 @@ export default function App() {
         token: token.trim(),
         permission: session.permission,
       }
-      if (!storeQuickEntries([...quickEntries.filter(item => item.repositoryId !== entry.repositoryId), entry])) return
+      if (!storeQuickEntries([entry, ...quickEntries.filter(item => item.repositoryId !== entry.repositoryId)])) return
       setQuickName('')
       setQuickNotice(t('quickSaved', { name: entry.name }))
     } catch (reason) {
@@ -136,7 +136,7 @@ export default function App() {
     try {
       const session = await openSession(entry.token)
       const updated = { ...entry, repositoryName: session.repository.name, permission: session.permission }
-      storeQuickEntries(quickEntries.map(item => item.repositoryId === entry.repositoryId ? updated : item))
+      storeQuickEntries([updated, ...quickEntries.filter(item => item.repositoryId !== entry.repositoryId)])
       setToken(entry.token)
       setRepository(session.repository)
       setPermission(session.permission)
@@ -164,6 +164,8 @@ export default function App() {
     event.preventDefault(); setError(''); setLoading(true)
     try {
       const result = await openSession(token.trim())
+      const saved = quickEntries.find(item => item.repositoryId === result.repository.id)
+      if (saved) storeQuickEntries([{ ...saved, repositoryName: result.repository.name, permission: result.permission }, ...quickEntries.filter(item => item.repositoryId !== result.repository.id)])
       setRepository(result.repository); setPermission(result.permission)
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === 'repository_archived') setError(t('repositoryArchived'))
@@ -259,7 +261,7 @@ function Workspace({ repository, permission, token, dark, toggleTheme, language,
     let cancelled = false
     setLoading(true)
     Promise.all([getLatest(repository.id, token),getObjectSchema(repository.id,token)])
-      .then(([record,schema]) => { if (cancelled) return; const definitions=schema.objectTypes;setObjectTypes(definitions);const snap = normalize(record.snapshot,definitions); setSystem(snap); setBaseline(JSON.stringify(snap)); setCurrentVersion(record.version);setActive(Object.values(definitions)[0]?.category||'history') })
+      .then(([record,schema]) => { if (cancelled) return; setSchemaTranslations(schema.translations || {}); const definitions=schema.objectTypes;setObjectTypes(definitions);const snap = normalize(record.snapshot,definitions); setSystem(snap); setBaseline(JSON.stringify(snap)); setCurrentVersion(record.version);setActive(Object.values(definitions)[0]?.category||'history') })
       .catch(reason => { if (!cancelled) setError(reason instanceof Error ? reason.message : t('loadError')) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -410,7 +412,7 @@ function ImportExportView({ system, repository, version, canWrite, objectTypes, 
         <button className="primary-small" disabled={!canWrite||busy||selected.length===0} onClick={onImport}><Check size={16}/>{busy?'Speichern…':`Auswahl importieren (${selected.length})`}</button>{!canWrite&&<p className="transfer-note">Import benötigt ein READ-AND-WRITE-Token.</p>}
       </>}
     </section>
-    <section className="transfer-card"><h2>Export</h2><p>{repository.name} · Version {version} · aktueller geladener Stand</p><div className="transfer-actions"><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'json'),exportJson(repository,version,system),'application/json')}><Download size={15}/> JSON vollständig</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'css'),exportCss(system,objectTypes),'text/css')}><Download size={15}/> CSS-Farbwerte</button></div></section>
+    <section className="transfer-card"><h2>Export</h2><p>{repository.name} · Version {version} · aktueller geladener Stand</p><div className="transfer-actions"><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'json'),exportJson(repository,version,system),'application/json')}><Download size={15}/> JSON vollständig</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'css'),exportCss(system,objectTypes),'text/css')}><Download size={15}/> CSS (Farben, Fonts, Absatzformate)</button></div></section>
   </div>
 }
 
@@ -682,6 +684,7 @@ function DiffView({ diff, objectTypes, onClose }: { diff: Record<string, { added
   const nameOf = (o: unknown) => { const r = o as { name?: string; family?: string; style?: string; id?: string; properties?:Record<string,unknown> }; const p=r.properties||{}; return String(p.name||[p.family,p.style].filter(Boolean).join(' ')||r.name||[r.family,r.style].filter(Boolean).join(' ')||r.id||'?') }
   return <div className="diff-box">
     <div className="diff-head"><strong>Vergleich</strong><button className="icon-button" onClick={onClose} aria-label={t('close')}><X size={14} /></button></div>
+    <div className="diff-legend"><span><b>+</b> Hinzugefügt</span><span><b>−</b> Entfernt</span><span><b>~</b> Geändert</span></div>
     {Object.keys(labels).map(cat => {
       const c = diff[cat]; if (!c) return null
       if (!c.added.length && !c.removed.length && !c.changed.length) return null

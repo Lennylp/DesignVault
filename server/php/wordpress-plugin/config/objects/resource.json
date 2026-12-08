@@ -1,8 +1,6 @@
 {
   "resource": {
     "category": "resources",
-    "label": "Ressourcen",
-    "singularLabel": "Ressource",
     "required": [
       "name",
       "url"
@@ -45,14 +43,7 @@
         "labelKey": "notes"
       }
     },
-    "labels": {
-      "en": "Resources"
-    },
-    "singularLabels": {
-      "en": "Resource"
-    },
     "labelKey": "sectionsResources",
-    "singularLabelKey": "resourceSingular",
-    "auditLabel": "Ressource"
+    "singularLabelKey": "resourceSingular"
   }
 }

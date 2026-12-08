@@ -15,13 +15,13 @@ await (async function () {
 
   // DesignVault is always served from the same WordPress site, so the API root is
   // fixed here instead of being asked for every run. The READ-Token alone selects
-  // the repository (via /session), so no repo URL needs to be entered.
+  // the Vault (via /session), so no URL needs to be entered.
   const API_ROOT = "https://priewe.info/wp-json/designvault/v1";
 
   // Diagnose: Da UXP-Skripte keine einsehbare Konsole haben, werden bei DEBUG = true
   // an den wichtigsten Schritten Hinweis-Dialoge angezeigt. Auf false setzen, um sie
   // wieder auszublenden. Tokens oder lokale Pfade werden dabei nicht ausgegeben.
-  const DEBUG = true;
+  const DEBUG = false;
 
   // A .idjs UXP script has no HTML DOM (no `document`, no <dialog>). The UI is
   // therefore built with InDesign's own modal dialog objects (app.dialogs),
@@ -83,7 +83,7 @@ await (async function () {
       if (!tokenValue) throw new Error("Bitte das READ-Token eingeben.");
       const session = await apiGet(root + "/session", tokenValue);
       repository = session.repository;
-      if (!repository || !repository.id) throw new Error("Das Token hat kein gültiges Repository zurückgegeben.");
+      if (!repository || !repository.id) throw new Error("Das Token hat keinen gültigen Vault zurückgegeben.");
       const latest = await apiGet(root + "/repositories/" + encodeURIComponent(repository.id) + "/latest", tokenValue);
       latestVersion = (latest.version && Number(latest.version.version)) || 0;
     } catch (error) {
@@ -92,7 +92,7 @@ await (async function () {
     }
 
     const summary = [
-      "Repository: " + (repository.name || repository.id),
+      "Vault: " + (repository.name || repository.id),
       "Aktuelle Version: " + latestVersion,
       "RGB: " + (wantRgb ? "ja" : "nein") + "    CMYK: " + (wantCmyk ? "ja" : "nein"),
       "",
@@ -138,8 +138,8 @@ await (async function () {
     if (!response.ok) {
       const code = body && body.error && body.error.code;
       if (response.status === 401) throw new Error("READ-Token ungültig oder widerrufen.");
-      if (response.status === 403) throw new Error("Keine Leseberechtigung für dieses Repository.");
-      if (response.status === 404) throw new Error("Repository, Branch oder API-Endpunkt nicht gefunden.");
+      if (response.status === 403) throw new Error("Keine Leseberechtigung für diesen Vault.");
+      if (response.status === 404) throw new Error("Vault oder API-Endpunkt nicht gefunden.");
       throw new Error((body && body.error && body.error.message) || ("DesignVault-Anfrage fehlgeschlagen (" + (code || response.status) + ")."));
     }
     if (!body || !body.data) throw new Error("Die API-Antwort enthält keine Daten.");

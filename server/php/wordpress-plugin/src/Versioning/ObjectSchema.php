@@ -14,23 +14,31 @@ final class ObjectSchema {
         $manifest = $manifest_json !== false ? json_decode($manifest_json, true) : null;
         $types = array();
         if (is_array($manifest)) {
-            $files = array();
-            if (!empty($manifest['colorsFile'])) { $files[] = $directory . '/' . basename($manifest['colorsFile']); }
-            if (!empty($manifest['objectsDirectory'])) {
-                $objects_directory = $directory . '/' . basename($manifest['objectsDirectory']);
-                $files = array_merge($files, glob($objects_directory . '/*.json') ?: array());
-            }
-            foreach ($files as $file) {
+            foreach (($manifest['objectTypes'] ?? array()) as $type => $relative_file) {
+                if (!is_string($type) || !is_string($relative_file)) { continue; }
+                $file = self::configFile($directory, $relative_file);
+                if ($file === null) { continue; }
                 $json = is_readable($file) ? file_get_contents($file) : false;
                 $decoded = $json !== false ? json_decode($json, true) : null;
-                if (!is_array($decoded)) { continue; }
-                foreach ($decoded as $type => $definition) {
-                    if (is_string($type) && is_array($definition) && !empty($definition['category']) && isset($definition['properties']) && is_array($definition['properties'])) { $types[$type] = $definition; }
-                }
+                $definition = is_array($decoded) ? ($decoded[$type] ?? null) : null;
+                if (is_array($definition) && !empty($definition['category']) && isset($definition['properties']) && is_array($definition['properties'])) { $types[$type] = $definition; }
             }
         }
-        self::$cached = array('schemaVersion' => (int) ($manifest['schemaVersion'] ?? 1), 'objectTypes' => $types);
+        $translations = array();
+        foreach (($manifest['languages'] ?? array()) as $language => $relative_file) {
+            if (!is_string($language) || !is_string($relative_file)) { continue; }
+            $file = self::configFile($directory, $relative_file);
+            $json = $file !== null && is_readable($file) ? file_get_contents($file) : false;
+            $decoded = $json !== false ? json_decode($json, true) : null;
+            if (is_array($decoded)) { $translations[$language] = $decoded; }
+        }
+        self::$cached = array('schemaVersion' => (int) ($manifest['schemaVersion'] ?? 1), 'objectTypes' => $types, 'translations' => $translations);
         return self::$cached;
+    }
+
+    private static function configFile($directory, $relative_file) {
+        if ($relative_file === '' || strpos($relative_file, '..') !== false || $relative_file[0] === '/' || substr($relative_file, -5) !== '.json') { return null; }
+        return $directory . '/' . $relative_file;
     }
 
     public static function types() { return self::definition()['objectTypes']; }

@@ -1,8 +1,6 @@
 {
   "paragraphStyle": {
     "category": "paragraphStyles",
-    "label": "Absatzformate",
-    "singularLabel": "Absatzformat",
     "required": [
       "name"
     ],
@@ -176,14 +174,7 @@
         "labelKey": "notes"
       }
     },
-    "labels": {
-      "en": "Paragraph styles"
-    },
-    "singularLabels": {
-      "en": "Paragraph style"
-    },
     "labelKey": "sectionsParagraphStyles",
-    "singularLabelKey": "paragraphStyleSingular",
-    "auditLabel": "Absatzformat"
+    "singularLabelKey": "paragraphStyleSingular"
   }
 }

@@ -66,11 +66,12 @@ final class SnapshotDiff {
     public static function describe($old, $new) {
         $definitions = ObjectSchema::types();
         $categories = ObjectSchema::categories();
+        $translations = ObjectSchema::definition()['translations'] ?? array();
         $lines = array();
         $diff = self::diff($old, $new);
         foreach (array_keys($categories) as $cat) {
             $type = $categories[$cat];
-            $label = $definitions[$type]['auditLabel'] ?? $type;
+            $label = $translations['de']['audit'][$type] ?? $type;
             foreach ($diff[$cat]['added'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' hinzugefügt'; }
             foreach ($diff[$cat]['removed'] as $obj) { $lines[] = $label . ' ' . self::nameOf($cat, $obj) . ' gelöscht'; }
             foreach ($diff[$cat]['changed'] as $change) {

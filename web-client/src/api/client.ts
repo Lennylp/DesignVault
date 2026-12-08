@@ -38,13 +38,13 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 export async function openSession(token: string): Promise<{ repository: Repository; permission: Permission }> {
   const session = await request<{ repository: Repository; permission: Permission }>(`/session?request=${crypto.randomUUID()}`, token)
   if (!session?.repository || typeof session.repository.id !== 'string' || !session.repository.id.trim()) {
-    throw new ApiError('Die Serverantwort enthält keine gültige Repository-ID. Bitte aktualisiere das DesignVault-WordPress-Plugin.', 'invalid_session')
+    throw new ApiError('Die Serverantwort enthält keine gültige Vault-ID. Bitte aktualisiere das DesignVault-WordPress-Plugin.', 'invalid_session')
   }
   return session
 }
 
 export async function getObjectSchema(id:string,token:string):Promise<ObjectSchema>{
-  if (!id.trim()) throw new ApiError('Das Repository hat keine gültige ID. Bitte öffne es erneut über ein gültiges Token.', 'invalid_repository')
+  if (!id.trim()) throw new ApiError('Der Vault hat keine gültige ID. Bitte öffne ihn erneut über ein gültiges Token.', 'invalid_repository')
   const schema = (await request<{schema:ObjectSchema}>(`/repositories/${encodeURIComponent(id)}/schema`,token)).schema
   const types = schema?.objectTypes
   if (!types || typeof types !== 'object' || !['color','font','paragraphStyle','resource'].every(type => {
