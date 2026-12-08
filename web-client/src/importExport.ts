@@ -139,7 +139,7 @@ export function exportCss(system: DesignSystem, definitions:Record<string,Object
   }).filter(Boolean):[]
   return [`:root {\n${rows.join('\n')}\n}`,...fontFaces,...styleRules].filter(Boolean).join('\n\n')+'\n'
 }
-export function vaultFilename(name: string, extension: 'json'|'css'): string {
+export function vaultFilename(name: string, extension: 'json'|'css'|'pptx'): string {
   const safe=name.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/[. ]+$/g,'').trim().slice(0,120) || 'DesignVault'
   return `${safe}.${extension}`
 }

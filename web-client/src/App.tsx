@@ -4,6 +4,7 @@ import { ApiError, compareVersions, getLatest, getObjectSchema, getVersion, getV
 import type { Color, DesignSystem, Font, ObjectTypeDefinition, ParagraphStyle, Permission, PropertyDefinition, Repository, Resource, ValidationError, VersionMeta, VersionRecord } from './types'
 import { schemaLabel, setLocale, setSchemaTranslations, t, type Language } from './i18n/messages'
 import { exportCss, exportJson, mergeImport, objectsOf, parseImport, vaultFilename, type ImportedObject } from './importExport'
+import { exportSlidesPalette } from './slidesPalette'
 
 type Section = string
 type QuickEntry = { repositoryId: string; name: string; repositoryName: string; token: string; permission: Permission }
@@ -399,6 +400,7 @@ function ImportExportView({ system, repository, version, canWrite, objectTypes, 
 }) {
   const [dragging,setDragging]=useState(false)
   function download(name: string, content: string, type: string) { const url=URL.createObjectURL(new Blob([content],{type})); const link=document.createElement('a');link.href=url;link.download=name;link.click();URL.revokeObjectURL(url) }
+  function downloadPalette() { try { const bytes=exportSlidesPalette({repositoryName:repository.name,system});const copy=new Uint8Array(bytes);const url=URL.createObjectURL(new Blob([copy.buffer as ArrayBuffer],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'}));const link=document.createElement('a');link.href=url;link.download=vaultFilename(repository.name,'pptx');link.click();URL.revokeObjectURL(url) } catch(reason) { window.alert(reason instanceof Error?reason.message:'PowerPoint-Export fehlgeschlagen.') } }
   const index = new Map<string,unknown>()
   for (const item of objectsOf(system,objectTypes)) index.set(`${item.type}:${item.id}`,item.value)
   return <div className="transfer-view">
@@ -412,7 +414,7 @@ function ImportExportView({ system, repository, version, canWrite, objectTypes, 
         <button className="primary-small" disabled={!canWrite||busy||selected.length===0} onClick={onImport}><Check size={16}/>{busy?'Speichern…':`Auswahl importieren (${selected.length})`}</button>{!canWrite&&<p className="transfer-note">Import benötigt ein READ-AND-WRITE-Token.</p>}
       </>}
     </section>
-    <section className="transfer-card"><h2>Export</h2><p>{repository.name} · Version {version} · aktueller geladener Stand</p><div className="transfer-actions"><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'json'),exportJson(repository,version,system),'application/json')}><Download size={15}/> JSON vollständig</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'css'),exportCss(system,objectTypes),'text/css')}><Download size={15}/> CSS (Farben, Fonts, Absatzformate)</button></div></section>
+    <section className="transfer-card"><h2>Export</h2><p>{repository.name} · Version {version} · aktueller geladener Stand</p><div className="transfer-actions"><button className="outline-button" onClick={()=>downloadPalette()}><Download size={15}/> Google Slides Palette (.pptx)</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'json'),exportJson(repository,version,system),'application/json')}><Download size={15}/> JSON vollständig</button><button className="outline-button" onClick={()=>download(vaultFilename(repository.name,'css'),exportCss(system,objectTypes),'text/css')}><Download size={15}/> CSS (Farben, Fonts, Absatzformate)</button></div></section>
   </div>
 }
 
